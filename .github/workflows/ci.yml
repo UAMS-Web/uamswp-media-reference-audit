@@ -57,7 +57,7 @@ jobs:
   # The shared chain. Its checks report as `checks / <job name> (<operating system>)`.
   checks:
     # Pinned to a release tag, never a branch. To take a newer chain, move the pin to the next tag.
-    uses: UAMS-Web/uams-ci-workflows/.github/workflows/ci.yml@v0.17.0
+    uses: UAMS-Web/uams-ci-workflows/.github/workflows/ci.yml@v0.20.0
     with:
       mutate: true
       # v0.17.0 runs every job on `ubuntu-latest` unless told otherwise. `false` keeps each job's own
@@ -79,7 +79,7 @@ jobs:
   legs:
     needs: [checks]
     if: always()
-    uses: UAMS-Web/uams-ci-workflows/.github/workflows/runner-legs.yml@v0.17.0
+    uses: UAMS-Web/uams-ci-workflows/.github/workflows/runner-legs.yml@v0.20.0
     permissions:
       contents: read
       actions: read
