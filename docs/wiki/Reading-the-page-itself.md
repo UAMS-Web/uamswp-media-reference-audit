@@ -1,7 +1,5 @@
 # Reading the page itself
 
-Written against plugin version 1.11.0.
-
 Everything above reads the database. Some of the most common ways a file reaches
 a visitor never touch it:
 

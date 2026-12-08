@@ -1,7 +1,5 @@
 # Troubleshooting
 
-Written against plugin version 1.11.0.
-
 - [A file I can see on a page reports as unreferenced](#a-file-i-can-see-on-a-page-reports-as-unreferenced)
 - [A file shows as in use and I expected it to be unused](#a-file-shows-as-in-use-and-i-expected-it-to-be-unused)
 - [The page check says a file is absent but it is on the page](#the-page-check-says-a-file-is-absent-but-it-is-on-the-page)

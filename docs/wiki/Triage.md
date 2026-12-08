@@ -1,7 +1,5 @@
 # Triage
 
-Written against plugin version 1.11.0.
-
 A scan tells you what nothing points at. It cannot tell you what is safe to
 delete. The **Triage** panel closes that gap: every file gets a *tier* from the
 scan and a *decision* from you.

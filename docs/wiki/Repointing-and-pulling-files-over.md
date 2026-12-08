@@ -1,7 +1,5 @@
 # Repointing
 
-Written against plugin version 1.11.0.
-
 Where a file of the same name is already in this library, the stored URL can be
 rewritten to point at it. Nothing is downloaded and no attachment is created,
 so this half of a migration adds no duplicates. It runs in two passes from the

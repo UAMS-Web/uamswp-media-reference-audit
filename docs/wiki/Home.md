@@ -2,8 +2,6 @@
 
 This wiki holds the long-form documentation for the UAMSWP Media Reference Audit plugin: how it decides a file is in use, how to work through the results, and the reference for its commands and filters. The [README](https://github.com/UAMS-Web/uamswp-media-reference-audit#readme) keeps the overview, installation, development notes and the warnings to read before deleting.
 
-Written against plugin version 1.11.0.
-
 ## Getting started
 
 - [Your first scan](Your-first-scan.md): run a scan and read the first results.

@@ -1,7 +1,5 @@
 # WP-CLI
 
-Written against plugin version 1.11.0.
-
 The UAMS WordPress hosts have no shell, so these are for local and sandbox work
 only. Everything below is also available on the **Media > Media Audit** screen.
 
