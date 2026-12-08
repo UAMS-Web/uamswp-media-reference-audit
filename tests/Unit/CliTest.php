@@ -345,7 +345,12 @@ describe('scan', function (): void {
         cli_redefine('UAMS_MRA_Scanner::step', static function () use (&$seen, $stopped): array {
             $seen['steps']++;
 
-            return $seen['steps'] === 1 ? ['step' => 'posts', 'message' => 'Posts'] : $stopped;
+            // A command that kept stepping after the stop would loop on the stopped state, so a third call fails at once.
+            return match ($seen['steps']) {
+                1 => ['step' => 'posts', 'message' => 'Posts'],
+                2 => $stopped,
+                default => throw new LogicException('step() must not be called after the scan stopped'),
+            };
         });
         cli_redefine('UAMS_MRA_Store::summary', static function (): array {
             throw new LogicException('the summary must not be read after a failed read');
