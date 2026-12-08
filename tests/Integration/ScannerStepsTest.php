@@ -1914,6 +1914,13 @@ final class ScannerStepsTest extends IntegrationTestCase
     {
         $this->dropRealTables();
 
+        if ($this->suppressedErrors) {
+            global $wpdb;
+            /** @var wpdb $wpdb */
+            $wpdb->suppress_errors(false);
+            $this->suppressedErrors = false;
+        }
+
         foreach ($this->written as $path) {
             if (is_file($path)) {
                 unlink($path);
@@ -2352,5 +2359,267 @@ final class ScannerStepsTest extends IntegrationTestCase
         $this->scanStep($this->state('finalize', [], ['cursor' => $first - 1]));
 
         $this->same(1, $queries);
+    }
+
+    // A failed read in a scan step
+
+    /**
+     * Make `$times` queries holding a fragment fail, after the first `$after` of them, as a crashed or missing table would.
+     *
+     * @return \ArrayObject<string, int> How many matching queries were sent, under `tries`.
+     */
+    private function failReads(string $fragment, int $times = PHP_INT_MAX, int $after = 0): \ArrayObject
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $wpdb->suppress_errors(true);
+        $this->suppressedErrors = true;
+
+        /** @var \ArrayObject<string, int> $log */
+        $log = new \ArrayObject(['tries' => 0]);
+
+        add_filter('query', static function (string $sql) use ($fragment, $times, $after, $log): string {
+            if (! str_contains($sql, $fragment)) {
+                return $sql;
+            }
+
+            $log['tries']++;
+
+            return $log['tries'] > $after && $log['tries'] <= $after + $times ? 'SELECT * FROM mra_missing_table' : $sql;
+        });
+
+        return $log;
+    }
+
+    private bool $suppressedErrors = false;
+
+    /**
+     * The state each read is reached from, the fragment only that read's query holds, and the table it reads.
+     *
+     * @return array{array<string, mixed>, string, string}
+     */
+    private function failureCase(string $case): array
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $attachment = fn (): int => $this->attachment('2025/11/zf-'.$case.'.jpg', self::factory()->post->create(['post_status' => 'publish']));
+
+        return match ($case) {
+            'posts' => [$this->state('posts'), 'post_content, post_excerpt', $wpdb->posts],
+            'postmeta' => [$this->state('postmeta'), 'SELECT pm.meta_id', $wpdb->postmeta],
+            'options' => [$this->state('options'), 'SELECT option_id, option_name, option_value', $wpdb->options],
+            'termmeta' => [$this->state('termmeta'), "FROM `{$wpdb->termmeta}` WHERE", $wpdb->termmeta],
+            'usermeta' => [$this->state('usermeta'), "FROM `{$wpdb->usermeta}` WHERE", $wpdb->usermeta],
+            'commentmeta' => [$this->state('commentmeta'), "FROM `{$wpdb->commentmeta}` WHERE", $wpdb->commentmeta],
+            'finalize attachments' => [$this->state('finalize'), 'SELECT ID, post_parent, post_mime_type', $wpdb->posts],
+            'finalize reference counts' => [$this->state('finalize', [], ['cursor' => $attachment() - 1]), 'SUM(CASE WHEN confidence', UAMS_MRA_Store::refs_table()],
+            'finalize parents' => [$this->state('finalize', [], ['cursor' => $attachment() - 1]), 'SELECT ID, post_status FROM', $wpdb->posts],
+            'render queue' => [$this->state('finalize', [], ['cursor' => $this->maxId($wpdb->posts, 'ID')]), 'COUNT(*) AS pending', UAMS_MRA_Store::results_table()],
+            'pending files' => [$this->state('finalize', [], ['cursor' => $this->parentWithFiles(1, ['post_status' => 'draft'])[1][0]]), 'SELECT attachment_id, parent_id FROM', UAMS_MRA_Store::results_table()],
+            default => throw new \LogicException('No failed read is set up for '.$case.'.'),
+        };
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function failedReadProvider(): array
+    {
+        $cases = ['posts', 'postmeta', 'options', 'termmeta', 'usermeta', 'commentmeta', 'finalize attachments', 'finalize reference counts', 'finalize parents', 'render queue', 'pending files'];
+
+        return array_combine($cases, array_map(static fn (string $case): array => [$case], $cases));
+    }
+
+    /**
+     * @dataProvider failedReadProvider
+     */
+    public function test_a_failed_read_is_tried_three_times_and_then_stops_the_scan_naming_the_table(string $case): void
+    {
+        [$state, $fragment, $table] = $this->failureCase($case);
+        $log = $this->failReads($fragment);
+
+        $stopped = $this->scanStep($state);
+
+        $this->same(3, UAMS_MRA_Scanner::READ_ATTEMPTS);
+        $this->same(3, $log['tries']);
+        $this->same($state['step'], $stopped['step']);
+        $this->same($state['cursor'], $stopped['cursor']);
+        /** @var array{step: string, table: string, message: string, attempts: int} $error */
+        $error = $stopped['error'];
+        $this->same(['step', 'table', 'message', 'attempts'], array_keys($error));
+        $this->same($state['step'], $error['step']);
+        $this->same($table, $error['table']);
+        $this->same(3, $error['attempts']);
+        $this->assertStringStartsWith('Could not read '.$table.': ', $error['message']);
+        $this->assertStringContainsString('mra_missing_table', $error['message']);
+        $this->same('The scan stopped: the '.$table.' table could not be read after 3 attempts. '.$error['message'], $stopped['message']);
+        $this->same(0, $stopped['finished']);
+        $this->same($stopped, UAMS_MRA_Scanner::get_state());
+
+        // A stopped scan stays stopped: the next step reads nothing and changes nothing.
+        $this->same($stopped, UAMS_MRA_Scanner::step());
+        $this->same(3, $log['tries']);
+    }
+
+    /**
+     * @expectedDeprecated wpmu_new_blog
+     */
+    public function test_a_failed_read_on_a_sibling_site_stops_the_scan_and_hands_the_site_back(): void
+    {
+        if (! is_multisite()) {
+            $this->markTestSkipped('Needs a network.');
+        }
+
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $home = get_current_blog_id();
+        $prefix = $wpdb->prefix;
+        $blog = self::factory()->blog->create();
+        switch_to_blog($blog);
+        $table = $wpdb->posts;
+        restore_current_blog();
+
+        $log = $this->failReads('post_status, post_content'."\n");
+
+        $stopped = $this->scanStep($this->state('network', [], ['site_queue' => [$blog]]));
+
+        $this->same(3, $log['tries']);
+        $this->same('network', $stopped['step']);
+        $this->same([$blog], $stopped['site_queue']);
+        /** @var array{table: string} $error */
+        $error = $stopped['error'];
+        $this->same($table, $error['table']);
+        $this->same($home, get_current_blog_id());
+        $this->same($prefix, $wpdb->prefix);
+        $override = new \ReflectionProperty(UAMS_MRA_Store::class, 'prefix_override');
+        $this->assertNull($override->getValue());
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function recoveredReadProvider(): array
+    {
+        return ['one failure' => [1], 'two failures' => [2]];
+    }
+
+    /**
+     * @dataProvider recoveredReadProvider
+     */
+    public function test_a_read_that_fails_and_then_succeeds_within_the_attempts_finishes_the_batch(int $failures): void
+    {
+        $attachment = $this->attachment('2025/11/zr-retry.jpg');
+        $post = self::factory()->post->create(['post_title' => 'Retry', 'post_status' => 'publish', 'post_content' => '<img src="'.$this->url('2025/11/zr-retry.jpg').'">']);
+        $log = $this->failReads('post_content, post_excerpt', $failures);
+
+        $state = $this->scanStep($this->state('posts', [], ['cursor' => $post - 1]));
+
+        $this->same($failures + 1, $log['tries']);
+        $this->assertArrayNotHasKey('error', $state);
+        $this->same('postmeta', $state['step']);
+        $this->same(1, $state['processed']);
+        $this->same([(string) $attachment], array_column($this->refs(), 'attachment_id'));
+    }
+
+    public function test_a_scan_whose_read_fails_once_reaches_the_end(): void
+    {
+        $this->useRealTables();
+
+        [$linked] = $this->smallSite();
+        $this->serve(fn (): string => '<p>x</p>');
+        $log = $this->failReads('SELECT option_id, option_name, option_value', 1);
+
+        UAMS_MRA_Scanner::start();
+        $this->runToEnd();
+
+        $final = UAMS_MRA_Scanner::get_state();
+
+        $this->same('done', $final['step']);
+        $this->assertArrayNotHasKey('error', $final);
+        // Only the strong count is fixed: a bare number in a stock option can match the attachment ID as a weak reference.
+        $this->same('1', $this->result($linked)['ref_count_strict']);
+        $this->assertGreaterThanOrEqual(2, $log['tries'], 'The options read was tried again after it failed.');
+    }
+
+    public function test_a_failed_read_on_the_first_page_of_a_render_batch_stops_the_scan_with_the_queue_as_it_was(): void
+    {
+        [$parent] = $this->parentWithFiles(1);
+        $fetches = $this->serve(fn (): string => '<p>x</p>');
+        $log = $this->failReads('SELECT attachment_id, parent_id FROM');
+
+        $stopped = $this->scanStep($this->renderState([$parent]));
+
+        $this->same(3, $log['tries']);
+        $this->assertCount(0, $fetches);
+        $this->same('render', $stopped['step']);
+        $this->same([$parent], $stopped['render_queue']);
+        /** @var array{table: string} $error */
+        $error = $stopped['error'];
+        $this->same(UAMS_MRA_Store::results_table(), $error['table']);
+    }
+
+    public function test_a_failed_read_after_the_first_page_keeps_the_pages_done_and_starts_the_next_attempt_at_the_failed_page(): void
+    {
+        $this->useRealTables();
+
+        [$first, $first_files] = $this->parentWithFiles(2);
+        [$second, $second_files] = $this->parentWithFiles(1);
+        // The first page serves one of its two files, so the other is still pending if the page were read again.
+        $fetches = $this->serve(fn (): string => '<img src="'.$this->url('2025/11/f'.$first.'-0.jpg').'"><img src="'.$this->url('2025/11/f'.$second.'-0.jpg').'">');
+        $log = $this->failReads('SELECT attachment_id, parent_id FROM', 1, 1);
+
+        $state = $this->scanStep($this->renderState([$first, $second]));
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->same(2, $log['tries']);
+        $this->assertCount(1, $fetches);
+        $this->same('render', $state['step']);
+        $this->same([$second], $state['render_queue']);
+        $this->same(1, $state['processed']);
+        $this->same(['pages' => 1, 'found' => 1, 'absent' => 1, 'error' => 0, 'offsite' => 0], $state['render_stats']);
+        $this->same('found', $this->result($first_files[0])['render_state']);
+        $this->same('absent', $this->result($first_files[1])['render_state']);
+        $this->same('1', $this->result($second_files[0])['ref_count']);
+
+        $state = UAMS_MRA_Scanner::step();
+
+        // The first page is not fetched again, so no file it serves is credited twice.
+        $this->assertCount(1, $fetches);
+        $this->same('done', $state['step']);
+        $this->same('1', $this->result($first_files[0])['ref_count']);
+        $this->same('1', $this->result($second_files[0])['ref_count']);
+        $this->same(2, $state['processed']);
+    }
+
+    public function test_a_read_that_succeeds_with_no_rows_is_not_a_failure(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $state = $this->scanStep($this->state('options', [], ['cursor' => $this->maxId($wpdb->options, 'option_id')]));
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->same('termmeta', $state['step']);
+    }
+
+    public function test_a_query_that_is_empty_counts_as_a_failed_read(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $wpdb->flush();
+
+        $this->expectException(\UAMS_MRA_Scan_Read_Exception::class);
+        $this->expectExceptionMessage('Could not read wp_x: the query was empty');
+
+        $this->call('read_rows', null, 'wp_x');
+    }
+
+    public function test_a_read_with_rows_passes_them_through(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $wpdb->flush();
+
+        $this->same([['a' => 1]], $this->call('read_rows', [['a' => 1]], 'wp_x'));
+        $this->same([], $this->call('read_rows', [], 'wp_x'));
     }
 }

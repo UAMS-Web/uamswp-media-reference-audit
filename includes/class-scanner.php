@@ -6,14 +6,37 @@
 defined('ABSPATH') || exit;
 
 /**
+ * A read in a scan step failed, as opposed to finding no rows.
+ */
+class UAMS_MRA_Scan_Read_Exception extends RuntimeException
+{
+    /**
+     * @param  string  $table  The table the failed read was reading.
+     * @param  string  $message  What failed, with the database error.
+     */
+    public function __construct(public readonly string $table, string $message)
+    {
+        parent::__construct($message);
+    }
+}
+
+/**
  * Walks every content source and records which attachments are referenced.
  *
  * @phpstan-type RenderStats array{pages: int, found: int, absent: int, error: int, offsite: int}
- * @phpstan-type ScanState array{step: string, cursor: int, processed: int, attachments: int, started: int, finished: int, site_queue: array<int, int>, render_queue: list<int>, settings: array<string, int|string>, counts: array<mixed>, message: string, render_total?: int, render_skipped?: int, render_capped?: int, render_stats?: RenderStats, render_token?: string}
+ * @phpstan-type ScanError array{step: string, table: string, message: string, attempts: int}
+ * @phpstan-type ScanState array{step: string, cursor: int, processed: int, attachments: int, started: int, finished: int, site_queue: array<int, int>, render_queue: list<int>, settings: array<string, int|string>, counts: array<mixed>, message: string, render_total?: int, render_skipped?: int, render_capped?: int, render_stats?: RenderStats, render_token?: string, error?: ScanError}
  */
 class UAMS_MRA_Scanner
 {
     const STATE_OPTION = 'uams_mra_scan_state';
+
+    /**
+     * How many times one batch is tried when a read fails, before the scan stops.
+     *
+     * The attempts run one after another in the same request, with no pause between them.
+     */
+    const READ_ATTEMPTS = 3;
 
     /**
      * Ordered pipeline.
@@ -120,6 +143,11 @@ class UAMS_MRA_Scanner
             return $state;
         }
 
+        // A scan stopped by a failed read stays stopped until a new scan starts.
+        if (isset($state['error'])) {
+            return $state;
+        }
+
         // A stored state that is not empty and not done is a scan state.
         /** @var ScanState $state */
         $method = 'step_'.$state['step'];
@@ -129,11 +157,106 @@ class UAMS_MRA_Scanner
         }
 
         /** @var ScanState $state */
-        $state = self::$method($state);
+        $state = self::run_step($method, $state);
 
         self::set_state($state);
 
         return $state;
+    }
+
+    /**
+     * Run one step, trying the batch again when a read fails, and stop the scan when every attempt fails.
+     *
+     * A step that throws has not stored its new cursor, so each attempt reads the same batch from the same state.
+     *
+     * @param  string  $method  The step method.
+     * @param  ScanState  $state
+     * @return ScanState
+     */
+    protected static function run_step(string $method, array $state): array
+    {
+        $attempt = 0;
+
+        while (true) {
+            $attempt++;
+
+            try {
+                return self::call_step($method, $state);
+            } catch (UAMS_MRA_Scan_Read_Exception $uAMSMRAScanReadException) {
+                if ($attempt >= self::READ_ATTEMPTS) {
+                    return self::stop($state, $uAMSMRAScanReadException, $attempt);
+                }
+            }
+        }
+    }
+
+    /**
+     * Call one step method by name.
+     *
+     * @param  string  $method  The step method.
+     * @param  ScanState  $state
+     * @return ScanState
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When a read in the step fails.
+     */
+    protected static function call_step(string $method, array $state): array
+    {
+        /** @var ScanState $next */
+        $next = self::$method($state);
+
+        return $next;
+    }
+
+    /**
+     * Stop the scan on a failed read, naming the table, without moving to the next step.
+     *
+     * @param  ScanState  $state
+     * @param  UAMS_MRA_Scan_Read_Exception  $failure  The last failure.
+     * @param  int  $attempts  How many times the batch was tried.
+     * @return ScanState
+     */
+    protected static function stop(array $state, UAMS_MRA_Scan_Read_Exception $failure, int $attempts): array
+    {
+        $state['error'] = [
+            'step' => $state['step'],
+            'table' => $failure->table,
+            'message' => $failure->getMessage(),
+            'attempts' => $attempts,
+        ];
+        $state['message'] = sprintf(
+            /* translators: 1: database table name, 2: number of attempts, 3: the database error. */
+            __('The scan stopped: the %1$s table could not be read after %2$d attempts. %3$s', 'uams-mra'),
+            $failure->table,
+            $attempts,
+            $failure->getMessage()
+        );
+
+        return $state;
+    }
+
+    /**
+     * Pass a successful read through, or throw on a failed one.
+     *
+     * `$wpdb->get_results()` returns an empty list when the query fails, and null only when the query text is empty
+     * (for example when `prepare()` refuses its arguments). Neither can be told from a table with no rows, so the
+     * database error is read as well.
+     *
+     * @param  mixed  $rows  What `get_results()` returned.
+     * @param  string  $table  The table being read, for the stored error.
+     * @return array<mixed>
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the read failed.
+     */
+    protected static function read_rows(mixed $rows, string $table): array
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        if (! is_array($rows) || $wpdb->last_error !== '') {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is never printed as it stands: the screen passes it through `esc_html()`, and WP-CLI prints plain text.
+            throw new UAMS_MRA_Scan_Read_Exception($table, sprintf('Could not read %s: %s', $table, $wpdb->last_error !== '' ? $wpdb->last_error : 'the query was empty'));
+        }
+
+        return $rows;
     }
 
     /**
@@ -281,7 +404,7 @@ class UAMS_MRA_Scanner
 
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the fragment is one of two literals chosen from the scan settings.
         /** @var list<object{ID: string, post_type: string, post_title: string, post_status: string, post_content: string, post_excerpt: string}> $rows */
-        $rows = $wpdb->get_results(
+        $rows = self::read_rows($wpdb->get_results(
             $wpdb->prepare(
                 "SELECT ID, post_type, post_title, post_status, post_content, post_excerpt
 				 FROM %i
@@ -291,7 +414,7 @@ class UAMS_MRA_Scanner
                 $cursor,
                 $limit
             )
-        );
+        ), $wpdb->posts);
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         // Without the early return the loop has no rows to read and the batch check below advances for the same reason, so the returned state is the same.
@@ -384,7 +507,7 @@ class UAMS_MRA_Scanner
         $cursor = (int) $state['cursor'];
 
         /** @var list<object{meta_id: string, post_id: string, meta_key: string, meta_value: string, post_type: string|null, post_title: string|null, post_status: string|null}> $rows */
-        $rows = $wpdb->get_results(
+        $rows = self::read_rows($wpdb->get_results(
             $wpdb->prepare(
                 'SELECT pm.meta_id, pm.post_id, pm.meta_key, pm.meta_value, p.post_type, p.post_title, p.post_status
 				 FROM %i pm
@@ -396,7 +519,7 @@ class UAMS_MRA_Scanner
                 $cursor,
                 $limit
             )
-        );
+        ), $wpdb->postmeta);
 
         // Without the early return the loop has no rows to read and the batch check below advances for the same reason, so the returned state is the same.
         // @pest-mutate-ignore:RemoveEarlyReturn
@@ -501,7 +624,7 @@ class UAMS_MRA_Scanner
 
         // phpcs:disable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery -- the patterns are constants with no user input; `%%` is a literal percent sign for `prepare()`.
         /** @var list<object{option_id: string, option_name: string, option_value: string}> $rows */
-        $rows = $wpdb->get_results(
+        $rows = self::read_rows($wpdb->get_results(
             $wpdb->prepare(
                 "SELECT option_id, option_name, option_value
 				 FROM %i
@@ -514,7 +637,7 @@ class UAMS_MRA_Scanner
                 $cursor,
                 $limit
             )
-        );
+        ), $wpdb->options);
         // phpcs:enable WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
 
         // Without the early return the loop has no rows to read and the batch check below advances for the same reason, so the returned state is the same.
@@ -660,7 +783,7 @@ class UAMS_MRA_Scanner
 
         /** @var list<object{pk: string, object_id: string, meta_key: string, meta_value: string}> $rows */
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-        $rows = $wpdb->get_results($wpdb->prepare($sql, $table, $cursor, $limit));
+        $rows = self::read_rows($wpdb->get_results($wpdb->prepare($sql, $table, $cursor, $limit)), $table);
 
         // Without the early return the loop has no rows to read and the batch check below advances for the same reason, so the returned state is the same.
         // @pest-mutate-ignore:RemoveEarlyReturn
@@ -769,18 +892,26 @@ class UAMS_MRA_Scanner
         UAMS_MRA_Store::set_prefix_override($target_prefix);
 
         // The table name is read after switch_to_blog(), which points `$wpdb->posts` at the sibling site.
-        /** @var list<object{ID: string, post_type: string, post_title: string, post_status: string, post_content: string}> $rows */
-        $rows = $wpdb->get_results(
-            $wpdb->prepare(
-                "SELECT ID, post_type, post_title, post_status, post_content
-				 FROM %i
-				 WHERE ID > %d AND post_type NOT IN ('attachment','revision')
-				 ORDER BY ID ASC LIMIT %d",
-                $wpdb->posts,
-                $cursor,
-                $limit
-            )
-        );
+        try {
+            /** @var list<object{ID: string, post_type: string, post_title: string, post_status: string, post_content: string}> $rows */
+            $rows = self::read_rows($wpdb->get_results(
+                $wpdb->prepare(
+                    "SELECT ID, post_type, post_title, post_status, post_content
+					 FROM %i
+					 WHERE ID > %d AND post_type NOT IN ('attachment','revision')
+					 ORDER BY ID ASC LIMIT %d",
+                    $wpdb->posts,
+                    $cursor,
+                    $limit
+                )
+            ), $wpdb->posts);
+        } catch (UAMS_MRA_Scan_Read_Exception $uAMSMRAScanReadException) {
+            // Hand the site and the table prefix back before the retry or the stop, which run on this site.
+            UAMS_MRA_Store::set_prefix_override(null);
+            restore_current_blog();
+
+            throw $uAMSMRAScanReadException;
+        }
 
         $refs = [];
 
@@ -850,7 +981,7 @@ class UAMS_MRA_Scanner
         $cursor = (int) $state['cursor'];
 
         /** @var list<object{ID: string, post_parent: string, post_mime_type: string, post_date: string, post_title: string}> $rows */
-        $rows = $wpdb->get_results(
+        $rows = self::read_rows($wpdb->get_results(
             $wpdb->prepare(
                 "SELECT ID, post_parent, post_mime_type, post_date, post_title
 				 FROM %i
@@ -860,7 +991,7 @@ class UAMS_MRA_Scanner
                 $cursor,
                 $limit
             )
-        );
+        ), $wpdb->posts);
 
         if (empty($rows)) {
             return self::advance($state);
@@ -886,7 +1017,7 @@ class UAMS_MRA_Scanner
 				   FROM %i'." WHERE attachment_id IN ({$placeholders}) GROUP BY attachment_id";
         /** @var list<object{attachment_id: string, total: string, strong: string}> $count_rows */
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-        $count_rows = $wpdb->get_results($wpdb->prepare($sql, UAMS_MRA_Store::refs_table(), ...$ids));
+        $count_rows = self::read_rows($wpdb->get_results($wpdb->prepare($sql, UAMS_MRA_Store::refs_table(), ...$ids)), UAMS_MRA_Store::refs_table());
         foreach ($count_rows as $count_row) {
             // An array key reads a numeric string as the same integer.
             // @pest-mutate-ignore:RemoveIntegerCast
@@ -920,7 +1051,7 @@ class UAMS_MRA_Scanner
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- the placeholder list is built from `%d` and has one entry per integer bound.
             /** @var list<object{ID: string, post_status: string}> $parent_rows */
             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-            $parent_rows = $wpdb->get_results($wpdb->prepare("SELECT ID, post_status FROM %i WHERE ID IN ({$placeholders})", $wpdb->posts, ...$parents));
+            $parent_rows = self::read_rows($wpdb->get_results($wpdb->prepare("SELECT ID, post_status FROM %i WHERE ID IN ({$placeholders})", $wpdb->posts, ...$parents)), $wpdb->posts);
             foreach ($parent_rows as $parent_row) {
                 // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
                 // An array key reads a numeric string as the same integer.
@@ -1020,7 +1151,7 @@ class UAMS_MRA_Scanner
         /** @var wpdb $wpdb */
 
         /** @var list<object{parent_id: string, post_type: string, post_status: string, post_password: string, pending: string}> $rows */
-        $rows = $wpdb->get_results(
+        $rows = self::read_rows($wpdb->get_results(
             $wpdb->prepare(
                 'SELECT r.parent_id, p.post_type, p.post_status, p.post_password, COUNT(*) AS pending
 			 FROM %i r
@@ -1031,7 +1162,7 @@ class UAMS_MRA_Scanner
                 UAMS_MRA_Store::results_table(),
                 $wpdb->posts
             )
-        );
+        ), UAMS_MRA_Store::results_table());
 
         $fetchable = [];
         $skipped = [];
@@ -1141,7 +1272,7 @@ class UAMS_MRA_Scanner
 				WHERE ref_count = 0 AND is_attached = 1 AND parent_id IN ({$placeholders})";
             // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound integer, and the table name and every integer are bound through `prepare()`.
             /** @var list<object{attachment_id: string, parent_id: string}> $pending_rows */
-            $pending_rows = $wpdb->get_results($wpdb->prepare($sql, UAMS_MRA_Store::results_table(), ...$chunk));
+            $pending_rows = self::read_rows($wpdb->get_results($wpdb->prepare($sql, UAMS_MRA_Store::results_table(), ...$chunk)), UAMS_MRA_Store::results_table());
             // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
             foreach ($pending_rows as $row) {
                 $out[$row->parent_id][] = (int) $row->attachment_id;
@@ -1191,11 +1322,26 @@ class UAMS_MRA_Scanner
                 'offsite' => 0,
             ];
 
-        foreach ($batch as $parent_id) {
+        foreach ($batch as $index => $parent_id) {
             // Re-read per page rather than once per batch. An earlier page in
             // this same batch may have cleared a file that hangs off a later
             // parent, and a stale list would then mark that live file absent.
-            $pending = self::pending_attachment_ids([$parent_id]);
+            try {
+                $pending = self::pending_attachment_ids([$parent_id]);
+            } catch (UAMS_MRA_Scan_Read_Exception $uAMSMRAScanReadException) {
+                // On the first page nothing is written yet, so the batch can be tried again as it was.
+                if ($index === 0) {
+                    throw $uAMSMRAScanReadException;
+                }
+
+                // The pages before this one are fetched and written. Keep them, and put this page and the rest back
+                // at the front of the queue, so the next attempt starts here instead of fetching and crediting them twice.
+                array_splice($state['render_queue'], 0, 0, array_slice($batch, $index));
+                $batch = array_slice($batch, 0, $index);
+
+                break;
+            }
+
             $pending = $pending[$parent_id] ?? [];
 
             if (empty($pending)) {
