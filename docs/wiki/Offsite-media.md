@@ -1,7 +1,5 @@
 # Offsite media
 
-Written against plugin version 1.11.0.
-
 **Media > Offsite Media** answers the other half of the question. The audit finds
 files this site hosts that nothing points at; this finds media the site
 *displays but does not host* -- uploads URLs stored in content, custom fields, or

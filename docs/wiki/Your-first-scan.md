@@ -1,7 +1,5 @@
 # Your first scan
 
-Written against plugin version 1.11.0.
-
 By the end of this page you will have run one scan and know which filter to open first. Installation is in the [README](https://github.com/UAMS-Web/uamswp-media-reference-audit#install) (Installation, README).
 
 1. Activate the plugin, then open **Media > Media Audit**. Each site on a network is scanned on its own, so open the screen on the site you want.

@@ -1,7 +1,5 @@
 # What it counts as a reference
 
-Written against plugin version 1.11.0.
-
 **Strong references** (the file is definitely in use):
 
 | Source | What it catches |

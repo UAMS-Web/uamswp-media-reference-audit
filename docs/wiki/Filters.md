@@ -1,7 +1,5 @@
 # Filters
 
-Written against plugin version 1.11.0.
-
 Every filter the plugin applies, with what it changes. Add one from a theme or a small plugin with `add_filter()`. Defaults are read from the code at the version above.
 
 | Filter | Effect | Page |

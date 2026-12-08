@@ -1,7 +1,5 @@
 # Archive and delete
 
-Written against plugin version 1.11.0.
-
 Deletion is permanent and takes every generated size with it, so the archive is
 what makes the decision reversible. Build the zip, download it, then delete.
 

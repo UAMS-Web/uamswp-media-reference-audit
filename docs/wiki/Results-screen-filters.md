@@ -1,7 +1,5 @@
 # Filters on the results screen
 
-Written against plugin version 1.11.0.
-
 The screen opens on the first filter that has something in it -- orphaned, then
 unreferenced, then unattached, then referenced-by-ID-only -- and falls back to
 **All media** when none of them do. The tier counts are scoped to the filter, so
