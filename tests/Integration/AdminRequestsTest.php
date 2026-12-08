@@ -1544,7 +1544,8 @@ final class AdminRequestsTest extends IntegrationTestCase
         $started = $this->ajax('ajax_start', 'uams_mra_scan');
 
         $this->assertTrue($started['success']);
-        $this->assertSame(['step', 'message', 'processed', 'detail', 'done', 'summary'], array_keys($started['data']));
+        $this->assertSame(['step', 'message', 'processed', 'detail', 'done', 'summary', 'error'], array_keys($started['data']));
+        $this->assertNull($started['data']['error']);
         $this->assertFalse($started['data']['done']);
         $this->assertNull($started['data']['summary']);
         $this->assertSame('', $started['data']['detail']);
@@ -1565,6 +1566,34 @@ final class AdminRequestsTest extends IntegrationTestCase
         $this->assertIsArray($state['data']['summary']);
         $this->assertSame(UAMS_MRA_Store::summary(), $state['data']['summary']);
         $this->assertNotNull($this->resultRow($one));
+    }
+
+    public function test_a_scan_step_that_stops_on_a_failed_read_answers_with_a_500_naming_the_table(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $this->assertTrue($this->ajax('ajax_start', 'uams_mra_scan')['success']);
+
+        $state = UAMS_MRA_Scanner::get_state();
+        $state['step'] = 'options';
+        UAMS_MRA_Scanner::set_state($state);
+
+        $wpdb->suppress_errors(true);
+        add_filter('query', static fn (string $sql): string => str_contains($sql, 'SELECT option_id, option_name, option_value') ? 'SELECT * FROM mra_missing_table' : $sql);
+
+        $result = $this->request(fn () => $this->admin->ajax_step(), ['nonce' => wp_create_nonce('uams_mra_scan')], [], true);
+        $wpdb->suppress_errors(false);
+        /** @var array{success: bool, data: array<string, mixed>} $json */
+        $json = json_decode($this->firstAnswer($result['out']), true);
+
+        $this->assertSame(500, $result['status']);
+        $this->assertFalse($json['success']);
+        $this->assertFalse($json['data']['done']);
+        $this->assertNull($json['data']['summary']);
+        $this->assertSame('options', $json['data']['step']);
+        $this->assertSame(['step' => 'options', 'table' => $wpdb->options], $json['data']['error']);
+        $this->assertIsString($json['data']['message']);
+        $this->assertStringStartsWith('The scan stopped: the '.$wpdb->options.' table could not be read after 3 attempts. Could not read '.$wpdb->options.': ', $json['data']['message']);
     }
 
     public function test_a_scan_is_refused_with_a_409_while_a_repoint_job_is_running(): void
@@ -1588,29 +1617,33 @@ final class AdminRequestsTest extends IntegrationTestCase
     public static function progressProvider(): array
     {
         return [
-            'no state at all is done' => [[], ['step' => 'done', 'message' => '', 'processed' => 0, 'detail' => '', 'done' => true]],
-            'a step in progress' => [['step' => 'posts', 'message' => 'Reading posts', 'processed' => '40'], ['step' => 'posts', 'message' => 'Reading posts', 'processed' => 40, 'detail' => '', 'done' => false]],
+            'no state at all is done' => [[], ['step' => 'done', 'message' => '', 'processed' => 0, 'detail' => '', 'done' => true, 'error' => null]],
+            'a step in progress' => [['step' => 'posts', 'message' => 'Reading posts', 'processed' => '40'], ['step' => 'posts', 'message' => 'Reading posts', 'processed' => 40, 'detail' => '', 'done' => false, 'error' => null]],
             'the render step names its pages' => [
                 ['step' => 'render', 'message' => 'Fetching', 'processed' => 5, 'render_total' => 10, 'render_queue' => ['a', 'b', 'c']],
-                ['step' => 'render', 'message' => 'Fetching', 'processed' => 5, 'detail' => '7 of 10 pages read', 'done' => false],
+                ['step' => 'render', 'message' => 'Fetching', 'processed' => 5, 'detail' => '7 of 10 pages read', 'done' => false, 'error' => null],
             ],
             'a queue longer than the total never goes negative' => [
                 ['step' => 'render', 'render_total' => 1, 'render_queue' => ['a', 'b', 'c']],
-                ['step' => 'render', 'message' => '', 'processed' => 0, 'detail' => '0 of 1 pages read', 'done' => false],
+                ['step' => 'render', 'message' => '', 'processed' => 0, 'detail' => '0 of 1 pages read', 'done' => false, 'error' => null],
             ],
             'the render step with no queue' => [
                 ['step' => 'render', 'render_total' => '4'],
-                ['step' => 'render', 'message' => '', 'processed' => 0, 'detail' => '4 of 4 pages read', 'done' => false],
+                ['step' => 'render', 'message' => '', 'processed' => 0, 'detail' => '4 of 4 pages read', 'done' => false, 'error' => null],
             ],
             'the render step with no total' => [
                 ['step' => 'render'],
-                ['step' => 'render', 'message' => '', 'processed' => 0, 'detail' => '0 of 0 pages read', 'done' => false],
+                ['step' => 'render', 'message' => '', 'processed' => 0, 'detail' => '0 of 0 pages read', 'done' => false, 'error' => null],
             ],
             'a queue that is not a list counts as one entry' => [
                 ['step' => 'render', 'render_total' => 5, 'render_queue' => 'queued'],
-                ['step' => 'render', 'message' => '', 'processed' => 0, 'detail' => '4 of 5 pages read', 'done' => false],
+                ['step' => 'render', 'message' => '', 'processed' => 0, 'detail' => '4 of 5 pages read', 'done' => false, 'error' => null],
             ],
-            'done carries the summary' => [['step' => 'done'], ['step' => 'done', 'message' => '', 'processed' => 0, 'detail' => '', 'done' => true]],
+            'a stopped scan names the table and is not done' => [
+                ['step' => 'finalize', 'message' => 'The scan stopped.', 'error' => ['step' => 'finalize', 'table' => 'wp_posts', 'message' => 'Could not read wp_posts: gone', 'attempts' => 3]],
+                ['step' => 'finalize', 'message' => 'The scan stopped.', 'processed' => 0, 'detail' => '', 'done' => false, 'error' => ['step' => 'finalize', 'table' => 'wp_posts']],
+            ],
+            'done carries the summary' => [['step' => 'done'], ['step' => 'done', 'message' => '', 'processed' => 0, 'detail' => '', 'done' => true, 'error' => null]],
         ];
     }
 

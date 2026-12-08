@@ -336,6 +336,28 @@ describe('scan', function (): void {
             ->and(cli_messages('success'))->toBe([]);
     });
 
+    it('stops with the stored message when a step stops on a failed read, without stepping again or reporting', function (): void {
+        $seen = ['steps' => 0];
+        $stopped = ['step' => 'options', 'message' => 'The scan stopped: the wp_options table could not be read after 3 attempts.', 'error' => ['step' => 'options', 'table' => 'wp_options', 'message' => 'Could not read wp_options: gone', 'attempts' => 3]];
+
+        cli_redefine('UAMS_MRA_Store::install', static function (): void {});
+        cli_redefine('UAMS_MRA_Scanner::start', static fn (): array => ['step' => 'index', 'message' => 'Starting']);
+        cli_redefine('UAMS_MRA_Scanner::step', static function () use (&$seen, $stopped): array {
+            $seen['steps']++;
+
+            return $seen['steps'] === 1 ? ['step' => 'posts', 'message' => 'Posts'] : $stopped;
+        });
+        cli_redefine('UAMS_MRA_Store::summary', static function (): array {
+            throw new LogicException('the summary must not be read after a failed read');
+        });
+
+        expect(fn () => (new UAMS_MRA_CLI)->scan([], []))->toThrow(CliHalt::class, 'The scan stopped: the wp_options table could not be read after 3 attempts.')
+            ->and($seen['steps'])->toBe(2)
+            ->and(cli_messages('log'))->toBe(['Posts'])
+            ->and(cli_messages('error'))->toBe(['The scan stopped: the wp_options table could not be read after 3 attempts.'])
+            ->and(cli_messages('success'))->toBe([]);
+    });
+
     it('does not step at all when the scan starts out done', function () use ($scan): void {
         $seen = $scan(['step' => 'done', 'message' => 'Nothing to do'], []);
 

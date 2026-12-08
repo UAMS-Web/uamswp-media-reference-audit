@@ -55,7 +55,13 @@ class UAMS_MRA_CLI
         while ($state['step'] !== 'done') {
             $state = UAMS_MRA_Scanner::step();
 
-            /** @var array{message: string} $state */
+            /** @var array{message: string, error?: array<string, mixed>} $state */
+
+            // A scan stopped by a failed read names the table and ends the command with an error, never a summary.
+            if (isset($state['error'])) {
+                WP_CLI::error($state['message']);
+            }
+
             if (! $quiet && $state['message'] !== $last) {
                 WP_CLI::log($state['message']);
                 $last = $state['message'];

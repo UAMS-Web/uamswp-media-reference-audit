@@ -607,6 +607,28 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertStringNotContainsString('uams_mra_delete_marked', $html);
     }
 
+    public function test_a_scan_stopped_by_a_failed_read_shows_its_message_as_an_error(): void
+    {
+        update_option(UAMS_MRA_Scanner::STATE_OPTION, [
+            'step' => 'options',
+            'finished' => 0,
+            'message' => 'The scan stopped: the wp_options table could not be read after 3 attempts. Could not read wp_options: <gone>',
+            'error' => ['step' => 'options', 'table' => 'wp_options', 'message' => 'Could not read wp_options: <gone>', 'attempts' => 3],
+        ]);
+
+        $html = $this->main();
+
+        $this->assertStringContainsString('<div class="notice notice-error"><p>The scan stopped: the wp_options table could not be read after 3 attempts. Could not read wp_options: &lt;gone&gt;</p></div>', $html);
+        $this->assertStringContainsString('No scan has finished yet.', $html);
+    }
+
+    public function test_a_scan_with_no_error_shows_no_error_notice(): void
+    {
+        update_option(UAMS_MRA_Scanner::STATE_OPTION, ['step' => 'options', 'finished' => 0, 'message' => 'Reading theme settings and widgets']);
+
+        $this->assertStringNotContainsString('notice-error', $this->main());
+    }
+
     public function test_the_summary_cards_state_each_count_and_size(): void
     {
         $this->library();

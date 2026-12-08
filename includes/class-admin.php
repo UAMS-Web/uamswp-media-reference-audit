@@ -1016,7 +1016,14 @@ class UAMS_MRA_Admin
             $this->send_json_error(['message' => __('You do not have permission to run a scan.', 'uams-mra')], 403);
         }
 
-        wp_send_json_success($this->progress(UAMS_MRA_Scanner::step()));
+        $progress = $this->progress(UAMS_MRA_Scanner::step());
+
+        // A scan stopped by a failed read is reported as a failure, never as progress or a clean result.
+        if ($progress['error'] !== null) {
+            $this->send_json_error($progress, 500);
+        }
+
+        wp_send_json_success($progress);
     }
 
     /**
@@ -1029,7 +1036,7 @@ class UAMS_MRA_Admin
     protected function progress($state): array
     {
         // The scan stores its progress as these, numbers possibly as text.
-        /** @var array{step?: string, message?: string, processed?: int|string, render_total?: int|string, render_queue?: array<mixed>, finished?: int|string} $state */
+        /** @var array{step?: string, message?: string, processed?: int|string, render_total?: int|string, render_queue?: array<mixed>, finished?: int|string, error?: array{step: string, table: string, message: string, attempts: int}} $state */
         $done = ('done' === ($state['step'] ?? 'done'));
 
         $detail = '';
@@ -1056,6 +1063,7 @@ class UAMS_MRA_Admin
             'detail' => $detail,
             'done' => $done,
             'summary' => $done ? UAMS_MRA_Store::summary() : null,
+            'error' => isset($state['error']) ? ['step' => $state['error']['step'], 'table' => $state['error']['table']] : null,
         ];
     }
 
@@ -1300,6 +1308,10 @@ class UAMS_MRA_Admin
 			<h1><?php esc_html_e('Media Audit', 'uams-mra'); ?></h1>
 
 			<?php settings_errors('uams-mra'); ?>
+
+			<?php if (isset($state['error']) && is_string($state['message'] ?? null)) { ?>
+				<div class="notice notice-error"><p><?php echo esc_html($state['message']); ?></p></div>
+			<?php } ?>
 
 			<p class="uams-mra-intro">
 				<?php esc_html_e('Scans every post, custom field, theme setting, widget, and menu on this site, then reports which media files nothing points to. Nothing is deleted until you choose to delete it.', 'uams-mra'); ?>
