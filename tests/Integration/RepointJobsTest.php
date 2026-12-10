@@ -20,6 +20,7 @@ use ReflectionMethod;
 use RuntimeException;
 use UAMS_MRA_Index;
 use UAMS_MRA_Repoint;
+use UAMS_MRA_Scan_Read_Exception;
 use UAMS_MRA_Store;
 use UamswpMediaReferenceAudit\Tests\Support\IntegrationTestCase;
 use WP_Error;
@@ -697,6 +698,29 @@ final class RepointJobsTest extends IntegrationTestCase
 
         $this->assertSame([], $job['queue']);
         $this->assertSame(0, $job['total']);
+    }
+
+    public function test_a_failed_read_of_the_files_to_pull_names_the_table_and_starts_nothing(): void
+    {
+        /** @var wpdb $wpdb */
+        global $wpdb;
+        $this->row(['url' => 'https://old.example.edu/u/report.pdf', 'verdict' => 'nolocal']);
+        $before = UAMS_MRA_Repoint::get_job();
+        $table = UAMS_MRA_Store::offsite_table();
+        $wpdb->suppress_errors(true);
+
+        add_filter('query', static fn (string $sql): string => str_contains($sql, "WHERE verdict = 'nolocal' AND applied = 0") ? 'SELECT * FROM mra_missing_table' : $sql);
+
+        try {
+            UAMS_MRA_Repoint::start_sideload();
+            $this->fail('A failed read started a side-load.');
+        } catch (UAMS_MRA_Scan_Read_Exception $uAMSMRAScanReadException) {
+            $this->assertSame($table, $uAMSMRAScanReadException->table);
+            $this->assertStringStartsWith('Could not read '.$table.': ', $uAMSMRAScanReadException->getMessage());
+            $this->assertStringContainsString('mra_missing_table', $uAMSMRAScanReadException->getMessage());
+        }
+
+        $this->assertSame($before, UAMS_MRA_Repoint::get_job());
     }
 
     // ----------------------------------------------------------------- step
