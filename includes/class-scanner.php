@@ -242,12 +242,12 @@ class UAMS_MRA_Scanner
      * database error is read as well.
      *
      * @param  mixed  $rows  What `get_results()` returned.
-     * @param  string  $table  The table being read, for the stored error.
+     * @param  string  $table  The table being read, named in the error.
      * @return array<mixed>
      *
      * @throws UAMS_MRA_Scan_Read_Exception When the read failed.
      */
-    protected static function read_rows(mixed $rows, string $table): array
+    public static function read_rows(mixed $rows, string $table): array
     {
         global $wpdb;
         /** @var wpdb $wpdb */

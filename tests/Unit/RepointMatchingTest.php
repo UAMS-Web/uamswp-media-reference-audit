@@ -980,11 +980,12 @@ it('gives an empty target when WordPress has no URL for the attachment', functio
  *
  * @param  array<int, array<string, mixed>>  $rows  Rows for get_results().
  * @param  array<string, mixed>|null  $row  Row for get_row().
- * @return object{query: string, format: mixed}
+ * @param  string  $last_error  The database error get_results() leaves behind.
+ * @return object{query: string, format: mixed, last_error: string}
  */
-function repoint_wpdb(array $rows = [], ?array $row = null): object
+function repoint_wpdb(array $rows = [], ?array $row = null, string $last_error = ''): object
 {
-    $db = new class($rows, $row)
+    $db = new class($rows, $row, $last_error)
     {
         public string $query = '';
 
@@ -994,7 +995,7 @@ function repoint_wpdb(array $rows = [], ?array $row = null): object
          * @param  array<int, array<string, mixed>>  $rows
          * @param  array<string, mixed>|null  $row
          */
-        public function __construct(private readonly array $rows, private readonly ?array $row) {}
+        public function __construct(private readonly array $rows, private readonly ?array $row, public string $last_error) {}
 
         public function prepare(string $query, mixed ...$args): string
         {
@@ -1064,6 +1065,17 @@ it('counts nothing when no row has a verdict', function (): void {
     repoint_wpdb([]);
 
     expect(UAMS_MRA_Repoint::counts())->toBe([]);
+});
+
+it('reports a failed read of the counts with the table named, rather than counting nothing', function (): void {
+    if (! defined('ARRAY_A')) {
+        define('ARRAY_A', 'ARRAY_A');
+    }
+
+    repoint_wpdb([], null, "Table 'wp_mra_offsite' doesn't exist");
+
+    expect(fn (): array => UAMS_MRA_Repoint::counts())
+        ->toThrow(UAMS_MRA_Scan_Read_Exception::class, "Could not read wp_mra_offsite: Table 'wp_mra_offsite' doesn't exist");
 });
 
 it('counts the applied, skipped and failed rows as integers', function (): void {
