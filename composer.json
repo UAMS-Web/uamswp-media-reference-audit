@@ -24,7 +24,7 @@
             "dealerdirect/phpcodesniffer-composer-installer": true
         },
         "platform": {
-            "php": "8.4.27"
+            "php": "8.4.28"
         },
         "sort-packages": true
     },
