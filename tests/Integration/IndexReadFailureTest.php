@@ -207,4 +207,66 @@ final class IndexReadFailureTest extends IntegrationTestCase
         $this->assertArrayNotHasKey('error', $state);
         $this->assertSame([$attachment], UAMS_MRA_Index::resolve_paths(['caf%E9.jpg', 'a.jpg']));
     }
+
+    public function test_a_failed_index_write_is_tried_three_times_and_then_stops_the_scan(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $attachment = self::factory()->attachment->create(['post_mime_type' => 'image/jpeg']);
+        update_post_meta($attachment, '_wp_attached_file', '2025/11/a.jpg');
+        $index = UAMS_MRA_Store::index_table();
+
+        UAMS_MRA_Scanner::set_state([
+            'step' => 'index',
+            'cursor' => $attachment - 1,
+            'processed' => 0,
+            'attachments' => 1,
+            'started' => time(),
+            'finished' => 0,
+            'site_queue' => [],
+            'render_queue' => [],
+            'settings' => uams_mra_default_settings(),
+            'counts' => [],
+            'message' => '',
+        ]);
+
+        $tries = 0;
+        $fail = static function (string $query) use (&$tries, $index): string {
+            if (! str_starts_with($query, 'REPLACE INTO')) {
+                return $query;
+            }
+
+            $tries++;
+
+            return str_replace($index, 'mra_missing_table', $query);
+        };
+
+        $this->suppressedErrors = true;
+        $wpdb->suppress_errors(true);
+        add_filter('query', $fail);
+        $state = UAMS_MRA_Scanner::step();
+        remove_filter('query', $fail);
+
+        $this->assertSame(3, $tries);
+        $this->assertSame('index', $state['step']);
+        $this->assertSame($attachment - 1, $state['cursor']);
+        $this->assertArrayHasKey('error', $state);
+        /** @var array{table: string, message: string} $error */
+        $error = $state['error'];
+        $this->assertSame($index, $error['table']);
+        $this->assertStringContainsString('mra_missing_table', $error['message']);
+        /** @var string $message */
+        $message = $state['message'];
+        $this->assertStringContainsString('could not be written after 3 attempts', $message);
+    }
+
+    public function test_an_attachment_whose_name_decodes_to_bytes_that_are_not_utf_8_is_still_indexed(): void
+    {
+        $attachment = self::factory()->attachment->create(['post_mime_type' => 'image/jpeg']);
+        update_post_meta($attachment, '_wp_attached_file', '2025/11/caf%E9.jpg');
+
+        UAMS_MRA_Index::build_batch($attachment - 1, 1);
+
+        $this->assertSame([$attachment], UAMS_MRA_Index::resolve_paths(['caf%E9.jpg']));
+    }
 }
