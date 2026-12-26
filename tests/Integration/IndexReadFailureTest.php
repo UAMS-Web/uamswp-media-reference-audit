@@ -208,4 +208,3 @@ final class IndexReadFailureTest extends IntegrationTestCase
         $this->assertSame([$attachment], UAMS_MRA_Index::resolve_paths(['caf%E9.jpg', 'a.jpg']));
     }
 }
-
