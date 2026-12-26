@@ -385,10 +385,12 @@ class UAMS_MRA_Archive
     {
         /** @var array{basedir: string} $uploads */
         $uploads = wp_get_upload_dir();
-        $base = trailingslashit($uploads['basedir']);
+        // On Windows a stored path and the uploads directory can use different separators.
+        $base = wp_normalize_path(trailingslashit($uploads['basedir']));
+        $normal = wp_normalize_path($path);
 
-        if (str_starts_with($path, (string) $base)) {
-            return substr($path, strlen($base));
+        if (str_starts_with($normal, $base)) {
+            return substr($normal, strlen($base));
         }
 
         return $id.'-'.basename($path);

@@ -741,10 +741,12 @@ final class ArchiveTest extends IntegrationTestCase
 
     public function test_a_file_outside_uploads_goes_in_under_its_id_and_name(): void
     {
-        $path = sys_get_temp_dir().'/uams-mra-outside-'.wp_generate_password(6, false).'.txt';
+        $path = sys_get_temp_dir().DIRECTORY_SEPARATOR.'uams-mra-outside-'.wp_generate_password(6, false).'.txt';
         file_put_contents($path, 'outside');
         $this->files[] = $path;
-        $id = (int) wp_insert_attachment(['post_title' => 'outside', 'post_status' => 'inherit', 'post_mime_type' => 'text/plain'], $path);
+        $id = (int) wp_insert_attachment(['post_title' => 'outside', 'post_status' => 'inherit', 'post_mime_type' => 'text/plain']);
+        // Meta is unslashed on the way in, which would drop the separators of a Windows path.
+        update_post_meta($id, '_wp_attached_file', wp_slash($path));
         UAMS_MRA_Archive::start([$id]);
 
         $job = $this->finish();
@@ -759,12 +761,13 @@ final class ArchiveTest extends IntegrationTestCase
         $uploads = wp_get_upload_dir();
         $sibling = rtrim($uploads['basedir'], '/').'-sibling';
         wp_mkdir_p($sibling);
-        $path = $sibling.'/near.txt';
+        // Core reads a Windows path as absolute only when it uses backslashes.
+        $path = str_replace('/', DIRECTORY_SEPARATOR, $sibling.'/near.txt');
         file_put_contents($path, 'near');
         $this->files[] = $path;
         $id = (int) wp_insert_attachment(['post_title' => 'near', 'post_status' => 'inherit', 'post_mime_type' => 'text/plain']);
         // Core would store this path relative to uploads, so the absolute path is set as stored.
-        update_post_meta($id, '_wp_attached_file', $path);
+        update_post_meta($id, '_wp_attached_file', wp_slash($path));
         UAMS_MRA_Archive::start([$id]);
 
         $job = $this->finish();
@@ -772,6 +775,19 @@ final class ArchiveTest extends IntegrationTestCase
         $this->assertSame([$id.'-near.txt', 'manifest.csv'], $this->entries($job, 1));
         unlink($path);
         rmdir($sibling);
+    }
+
+    public function test_a_file_in_uploads_stored_with_native_separators_keeps_its_layout(): void
+    {
+        $id = $this->attachment('native.txt', 'native');
+        $relative = $this->relative($id);
+        $path = str_replace('/', DIRECTORY_SEPARATOR, (string) get_attached_file($id));
+        update_post_meta($id, '_wp_attached_file', wp_slash($path));
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$relative, 'manifest.csv'], $this->entries($job, 1));
     }
 
     public function test_the_manifest_describes_each_file_for_a_restore(): void
