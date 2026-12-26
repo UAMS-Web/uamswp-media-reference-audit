@@ -112,7 +112,7 @@ tables, removes the plugin's options, and deletes the triage meta from every
 attachment. On multisite it walks every site, since the tables are per site.
 
 The tables and options rebuild themselves on the next scan. **The triage marks do
-not** — they are human judgement, and this deletes them. Export the CSV first if
+not**: they are human judgment, and this deletes them. Export the CSV first if
 they matter. The alternative, leaving the meta behind, would strand rows nobody
 on a shell-less host could ever clean up.
 
