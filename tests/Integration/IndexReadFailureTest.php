@@ -268,5 +268,7 @@ final class IndexReadFailureTest extends IntegrationTestCase
         UAMS_MRA_Index::build_batch($attachment - 1, 1);
 
         $this->assertSame([$attachment], UAMS_MRA_Index::resolve_paths(['caf%E9.jpg']));
+        // As the render check and repoint look it up: by a base name that is already normalized.
+        $this->assertSame([$attachment], UAMS_MRA_Index::resolve_paths([UAMS_MRA_Index::normalize('caf%E9.jpg')[1]]));
     }
 }

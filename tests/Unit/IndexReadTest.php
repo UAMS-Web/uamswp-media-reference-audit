@@ -172,5 +172,10 @@ it('throws with the index table named when the write fails', function (string $e
 ]);
 
 it('replaces a byte that is not UTF-8 in a name, on every PHP version', function (): void {
-    expect(UAMS_MRA_Index::normalize('2025/11/Caf%E9.jpg'))->toBe(['2025/11/caf?.jpg', 'caf?.jpg']);
+    $substitute = mb_substitute_character();
+
+    expect(UAMS_MRA_Index::normalize('2025/11/Caf%E9.jpg'))->toBe(['2025/11/caf_.jpg', 'caf_.jpg'])
+        // The render check and repoint normalize a base name a second time, so it has to come out the same.
+        ->and(UAMS_MRA_Index::normalize('caf_.jpg')[1])->toBe('caf_.jpg')
+        ->and(mb_substitute_character())->toBe($substitute);
 });

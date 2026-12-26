@@ -27,8 +27,12 @@ class UAMS_MRA_Index
         // @pest-mutate-ignore:RemoveStringCast
         $file = (string) preg_replace('#[?\#].*$#', '', $file);
         // A decoded Latin-1 escape such as `%E9` is not UTF-8, and `$wpdb` refuses a whole query that carries it.
-        // PHP 8.3's `mb_substr()` replaces such a byte and 8.2's keeps it, so it is replaced here for both.
+        // PHP 8.3's `mb_substr()` replaces such a byte and 8.2's keeps it, so it is replaced here for both. Not with
+        // the default `?`: a second pass over the result would cut the name there as a query string.
+        $substitute = mb_substitute_character();
+        mb_substitute_character(0x5F);
         $file = mb_scrub(rawurldecode($file), 'UTF-8');
+        mb_substitute_character($substitute);
 
         // One separator, whatever the source wrote: dirname() and basename() read a
         // backslash as one only on Windows, so left alone the same value would split
