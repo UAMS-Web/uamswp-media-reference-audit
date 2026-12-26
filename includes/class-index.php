@@ -170,7 +170,7 @@ class UAMS_MRA_Index
                 // @pest-mutate-ignore:RemoveIntegerCast
                 /** @var scalar|null $stored_file */
                 $stored_file = get_post_meta((int) $row->ID, '_wp_attached_file', true);
-                $file = (string) $stored_file;
+                $file = $stored_file;
             }
 
             [$path_norm, $base_norm] = self::normalize($file);

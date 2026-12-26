@@ -172,10 +172,19 @@ it('throws with the index table named when the write fails', function (string $e
 ]);
 
 it('replaces a byte that is not UTF-8 in a name, on every PHP version', function (): void {
-    $substitute = mb_substitute_character();
+    // Set here, so that a value an earlier call left behind cannot stand in for the restored one.
+    mb_substitute_character(0x3F);
 
     expect(UAMS_MRA_Index::normalize('2025/11/Caf%E9.jpg'))->toBe(['2025/11/caf_.jpg', 'caf_.jpg'])
         // The render check and repoint normalize a base name a second time, so it has to come out the same.
         ->and(UAMS_MRA_Index::normalize('caf_.jpg')[1])->toBe('caf_.jpg')
-        ->and(mb_substitute_character())->toBe($substitute);
+        ->and(mb_substitute_character())->toBe(0x3F);
+});
+
+it('writes nothing when there are no more attachments', function (): void {
+    index_read_wpdb([]);
+
+    UAMS_MRA_Index::build_batch(7, 10);
+
+    expect(index_read_prepared())->toHaveCount(1);
 });
