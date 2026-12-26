@@ -283,8 +283,30 @@ class UAMS_MRA_Store
         // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds the fixed `%d`/`%s` tuples, and the table name and every value are bound through `prepare()`.
         /** @var string $statement */
         $statement = $wpdb->prepare($sql, self::refs_table(), ...$args);
-        $wpdb->query($statement);
+        self::write($statement, self::refs_table());
         // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+    }
+
+    /**
+     * Run a write of the references or results, and stop the scan when it fails.
+     *
+     * A reference that is silently lost leaves a used file looking unused, which makes it a candidate for deletion.
+     *
+     * @param  string  $statement  The prepared query.
+     * @param  string  $table  The table being written, for the stored error.
+     *
+     * @throws UAMS_MRA_Scan_Write_Exception When the write fails.
+     */
+    private static function write(string $statement, string $table): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- every caller passes the result of `prepare()`.
+        if ($wpdb->query($statement) === false) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is stored for the scan state, and the view escapes it.
+            throw new UAMS_MRA_Scan_Write_Exception($table, sprintf('Could not write %s: %s', $table, $wpdb->last_error ?: 'the query was empty'));
+        }
     }
 
     /**
@@ -339,7 +361,7 @@ class UAMS_MRA_Store
             // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound ID, and the table names and every ID are bound through `prepare()`.
             /** @var string $statement */
             $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table(), self::refs_table(), ...$chunk);
-            $wpdb->query($statement);
+            self::write($statement, self::results_table());
             // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
         }
     }
@@ -382,7 +404,7 @@ class UAMS_MRA_Store
             // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound ID, and the table name and every value are bound through `prepare()`.
             /** @var string $statement */
             $statement = $wpdb->prepare($sql, ...$args);
-            $wpdb->query($statement);
+            self::write($statement, self::results_table());
             // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
         }
     }

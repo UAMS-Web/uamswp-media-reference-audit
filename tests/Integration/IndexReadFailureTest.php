@@ -312,6 +312,61 @@ final class IndexReadFailureTest extends IntegrationTestCase
     }
 
     /**
+     * @return array<string, array{string, string, string, list<string>}> The store method, part of its write, the table it writes, and the files the page shows.
+     */
+    public static function storeWrites(): array
+    {
+        return [
+            'a reference' => ['add_refs', 'INSERT IGNORE INTO', 'refs_table', ['a.jpg']],
+            'a count' => ['recount_refs', 'r.ref_count = (', 'results_table', ['a.jpg']],
+            // A page that shows none of its files: saving the result of one that does is not yet retried.
+            'a render result' => ['set_render_state', 'SET render_state', 'results_table', []],
+        ];
+    }
+
+    /**
+     * @dataProvider storeWrites
+     *
+     * @param  list<string>  $shown
+     */
+    public function test_a_failed_reference_or_result_write_is_tried_three_times_and_then_stops_the_scan(string $method, string $part, string $table, array $shown): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        [$parent] = $this->renderParent(['a.jpg']);
+        $this->servePages([$parent => $shown]);
+        $this->setRenderState([$parent]);
+
+        /** @var string $name */
+        $name = UAMS_MRA_Store::{$table}();
+        $failed = 0;
+        $filter = static function (string $query) use (&$failed, $part, $name): string {
+            if (! str_contains($query, $part) || ! str_contains($query, $name)) {
+                return $query;
+            }
+
+            $failed++;
+
+            return str_replace($name, 'mra_missing_table', $query);
+        };
+
+        $this->suppressedErrors = true;
+        $wpdb->suppress_errors(true);
+        add_filter('query', $filter);
+        $state = UAMS_MRA_Scanner::step();
+        remove_filter('query', $filter);
+
+        $this->assertSame(3, $failed, $method);
+        $this->assertArrayHasKey('error', $state);
+        $this->assertIsArray($state['error']);
+        $this->assertIsString($state['message']);
+        $this->assertSame($name, $state['error']['table']);
+        $this->assertStringContainsString($name.' table could not be written', $state['message']);
+        $this->assertSame('render', $state['step']);
+        $this->assertSame([$parent], $state['render_queue']);
+    }
+
+    /**
      * A published page with unexplained files attached to it.
      *
      * @param  list<string>  $names
