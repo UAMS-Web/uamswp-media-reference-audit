@@ -1353,8 +1353,8 @@ class UAMS_MRA_Scanner
                 $body = self::fetch_rendered($url, $token);
 
                 if ($body === null) {
-                    $stats['pages']++;
                     UAMS_MRA_Store::set_render_state($pending, 'error', $url);
+                    $stats['pages']++;
                     $stats['error'] += count($pending);
 
                     continue;
@@ -1379,8 +1379,6 @@ class UAMS_MRA_Scanner
                     $offsite = array_intersect_key(self::extract_offsite_uploads($body), array_flip($unmatched));
                 }
 
-                $stats['pages']++;
-
                 if ($found !== []) {
                     $refs = [];
                     $label = __('Rendered page: ', 'uams-mra').get_the_title($parent_id);
@@ -1398,10 +1396,6 @@ class UAMS_MRA_Scanner
                     }
 
                     UAMS_MRA_Store::add_refs($refs);
-
-                    // The page was parsed whole, so a file that belongs to some other
-                    // parent but is displayed here gets cleared too, for free.
-                    UAMS_MRA_Store::recount_refs($found);
                 }
 
                 // The list is only counted and bound as placeholders, so its keys are never read.
@@ -1421,6 +1415,12 @@ class UAMS_MRA_Scanner
                     );
                 }
 
+                // The count comes last. Until it is written the page's files still read as unexplained, so a retry
+                // after any failed write above takes the page again. The page was parsed whole, so a file that belongs
+                // to some other parent but is displayed here gets cleared too, for free.
+                UAMS_MRA_Store::recount_refs($found);
+
+                $stats['pages']++;
                 $stats['found'] += count($here);
                 $stats['absent'] += count($absent);
                 $stats['offsite'] += count($offsite);

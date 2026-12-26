@@ -319,8 +319,8 @@ final class IndexReadFailureTest extends IntegrationTestCase
         return [
             'a reference' => ['add_refs', 'INSERT IGNORE INTO', 'refs_table', ['a.jpg']],
             'a count' => ['recount_refs', 'r.ref_count = (', 'results_table', ['a.jpg']],
-            // A page that shows none of its files: saving the result of one that does is not yet retried.
-            'a render result' => ['set_render_state', 'SET render_state', 'results_table', []],
+            'the result of a file the page shows' => ['set_render_state', 'SET render_state', 'results_table', ['a.jpg']],
+            'the result of a file the page does not show' => ['set_render_state', 'SET render_state', 'results_table', []],
         ];
     }
 
@@ -364,6 +364,41 @@ final class IndexReadFailureTest extends IntegrationTestCase
         $this->assertStringContainsString($name.' table could not be written', $state['message']);
         $this->assertSame('render', $state['step']);
         $this->assertSame([$parent], $state['render_queue']);
+    }
+
+    public function test_a_failed_write_on_a_later_render_page_is_retried_and_counts_the_page_once(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        [$first] = $this->renderParent(['a.jpg']);
+        [$second, $secondFiles] = $this->renderParent(['b.jpg']);
+        $this->servePages([$first => ['a.jpg'], $second => ['b.jpg']]);
+        $this->setRenderState([$first, $second]);
+        $results = UAMS_MRA_Store::results_table();
+        $writes = 0;
+        // The second page's render result fails to save, once.
+        $filter = static function (string $query) use (&$writes, $results): string {
+            if (! str_contains($query, 'SET render_state') || ++$writes !== 2) {
+                return $query;
+            }
+
+            return str_replace($results, 'mra_missing_table', $query);
+        };
+
+        $this->suppressedErrors = true;
+        $wpdb->suppress_errors(true);
+        add_filter('query', $filter);
+        $state = UAMS_MRA_Scanner::step();
+        remove_filter('query', $filter);
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->assertSame([$second], $state['render_queue']);
+        $this->assertSame(['pages' => 1, 'found' => 1, 'absent' => 0, 'error' => 0, 'offsite' => 0], $state['render_stats']);
+
+        $state = UAMS_MRA_Scanner::step();
+
+        $this->assertSame(['pages' => 2, 'found' => 2, 'absent' => 0, 'error' => 0, 'offsite' => 0], $state['render_stats']);
+        $this->assertSame('found', $this->renderResult($secondFiles[0]));
     }
 
     /**
