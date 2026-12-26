@@ -134,7 +134,8 @@ afterEach(function (): void {
 
 it('fails a row whose attachment was deleted since it was compared, and writes nothing', function (string $type): void {
     $asked = null;
-    when('wp_get_attachment_url')->alias(static function (int $id) use (&$asked): bool {
+    // Untyped, so the stand-in sees the value as passed: the database column is a string.
+    when('wp_get_attachment_url')->alias(static function ($id) use (&$asked): bool {
         $asked = $id;
 
         return false;

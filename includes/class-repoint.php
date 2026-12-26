@@ -510,10 +510,15 @@ class UAMS_MRA_Repoint
         ];
 
         // The index is as old as the last scan. An attachment deleted since has no URL, and is not a candidate.
-        $candidates = array_values(array_filter(
-            UAMS_MRA_Index::resolve_paths([$base_norm]),
-            static fn (int $id): bool => (bool) wp_get_attachment_url($id)
-        ));
+        $candidates = [];
+
+        foreach (UAMS_MRA_Index::resolve_paths([$base_norm]) as $id) {
+            $found = wp_get_attachment_url($id);
+
+            if ($found) {
+                $candidates[$id] = $found;
+            }
+        }
 
         if ($candidates === []) {
             return $out;
@@ -525,8 +530,8 @@ class UAMS_MRA_Repoint
             return $out;
         }
 
-        $local_id = (int) $candidates[0];
-        $local_url = (string) wp_get_attachment_url($local_id);
+        $local_id = array_key_first($candidates);
+        $local_url = $candidates[$local_id];
         $out['local_id'] = $local_id;
         $sized = self::parse_size($url);
         $match = $sized ? self::local_size_file($local_id, $sized[0], $sized[1]) : null;
