@@ -385,10 +385,18 @@ class UAMS_MRA_Archive
     {
         /** @var array{basedir: string} $uploads */
         $uploads = wp_get_upload_dir();
-        $base = trailingslashit($uploads['basedir']);
+        $base = (string) trailingslashit($uploads['basedir']);
+        $compared = $path;
 
-        if (str_starts_with($path, (string) $base)) {
-            return substr($path, strlen($base));
+        // On Windows a stored path and the uploads directory can use different
+        // separators. Elsewhere a backslash is part of the file's name.
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $base = wp_normalize_path($base);
+            $compared = wp_normalize_path($path);
+        }
+
+        if (str_starts_with($compared, $base)) {
+            return substr($compared, strlen($base));
         }
 
         return $id.'-'.basename($path);
