@@ -500,6 +500,13 @@ class UAMS_MRA_Repoint
         }
 
         $local_id = (int) $candidates[0];
+        $local_url = wp_get_attachment_url($local_id);
+
+        // The index is as old as the last scan. An attachment deleted since has no URL to point at.
+        if (! $local_url) {
+            return $out;
+        }
+
         $out['local_id'] = $local_id;
         $remote = self::remote_size($url);
 
@@ -528,14 +535,14 @@ class UAMS_MRA_Repoint
             // only honest target, and it is a different file from what the page
             // serves today, so this never counts as identical.
             $out['local_bytes'] = self::local_original_size($local_id);
-            $out['target_url'] = (string) wp_get_attachment_url($local_id);
+            $out['target_url'] = $local_url;
             $out['verdict'] = 'resized';
 
             return $out;
         }
 
         $out['local_bytes'] = self::local_original_size($local_id);
-        $out['target_url'] = (string) wp_get_attachment_url($local_id);
+        $out['target_url'] = $local_url;
         $out['verdict'] = ($out['local_bytes'] === $remote) ? 'identical' : 'differs';
 
         return $out;
