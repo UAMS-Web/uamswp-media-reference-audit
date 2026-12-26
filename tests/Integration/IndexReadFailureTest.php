@@ -312,6 +312,164 @@ final class IndexReadFailureTest extends IntegrationTestCase
     }
 
     /**
+     * @return array<string, array{string, string, string, list<string>}> The store method, part of its write, the table it writes, and the files the page shows.
+     */
+    public static function storeWrites(): array
+    {
+        return [
+            'a reference' => ['add_refs', 'INSERT IGNORE INTO', 'refs_table', ['a.jpg']],
+            'a count' => ['recount_refs', 'r.ref_count = COALESCE', 'results_table', ['a.jpg']],
+            'the result of a file the page shows' => ['set_render_state', 'SET render_state', 'results_table', ['a.jpg']],
+            'the result of a file the page does not show' => ['set_render_state', 'SET render_state', 'results_table', []],
+        ];
+    }
+
+    /**
+     * @dataProvider storeWrites
+     *
+     * @param  list<string>  $shown
+     */
+    public function test_a_failed_reference_or_result_write_is_tried_three_times_and_then_stops_the_scan(string $method, string $part, string $table, array $shown): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        [$parent] = $this->renderParent(['a.jpg']);
+        $this->servePages([$parent => $shown]);
+        $this->setRenderState([$parent]);
+
+        /** @var string $name */
+        $name = UAMS_MRA_Store::{$table}();
+        $failed = 0;
+        $filter = static function (string $query) use (&$failed, $part, $name): string {
+            if (! str_contains($query, $part) || ! str_contains($query, $name)) {
+                return $query;
+            }
+
+            $failed++;
+
+            return str_replace($name, 'mra_missing_table', $query);
+        };
+
+        $this->suppressedErrors = true;
+        $wpdb->suppress_errors(true);
+        add_filter('query', $filter);
+        $state = UAMS_MRA_Scanner::step();
+        remove_filter('query', $filter);
+
+        $this->assertSame(3, $failed, $method);
+        $this->assertArrayHasKey('error', $state);
+        $this->assertIsArray($state['error']);
+        $this->assertIsString($state['message']);
+        $this->assertSame($name, $state['error']['table']);
+        $this->assertStringContainsString($name.' table could not be written', $state['message']);
+        $this->assertSame('render', $state['step']);
+        $this->assertSame([$parent], $state['render_queue']);
+    }
+
+    public function test_a_failed_write_on_a_later_render_page_is_retried_and_counts_the_page_once(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        [$first] = $this->renderParent(['a.jpg']);
+        [$second, $secondFiles] = $this->renderParent(['b.jpg']);
+        $this->servePages([$first => ['a.jpg'], $second => ['b.jpg']]);
+        $this->setRenderState([$first, $second]);
+        $results = UAMS_MRA_Store::results_table();
+        $writes = 0;
+        // The second page's render result fails to save, once.
+        $filter = static function (string $query) use (&$writes, $results): string {
+            if (! str_contains($query, 'SET render_state') || ++$writes !== 2) {
+                return $query;
+            }
+
+            return str_replace($results, 'mra_missing_table', $query);
+        };
+
+        $this->suppressedErrors = true;
+        $wpdb->suppress_errors(true);
+        add_filter('query', $filter);
+        $state = UAMS_MRA_Scanner::step();
+        remove_filter('query', $filter);
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->assertSame([$second], $state['render_queue']);
+        $this->assertSame(['pages' => 1, 'found' => 1, 'absent' => 0, 'error' => 0, 'offsite' => 0], $state['render_stats']);
+
+        $state = UAMS_MRA_Scanner::step();
+
+        $this->assertSame(['pages' => 2, 'found' => 2, 'absent' => 0, 'error' => 0, 'offsite' => 0], $state['render_stats']);
+        $this->assertSame('found', $this->renderResult($secondFiles[0]));
+    }
+
+    public function test_a_file_whose_count_failed_is_counted_even_when_the_retried_page_no_longer_shows_it(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        [$parent] = $this->renderParent(['a.jpg']);
+        [, $others] = $this->renderParent(['b.jpg']);
+        $results = UAMS_MRA_Store::results_table();
+        $fetches = 0;
+        $counts = 0;
+
+        // The first fetch shows the other parent's file, and the retry's fetch does not.
+        add_filter('pre_http_request', static function () use (&$fetches): array {
+            /** @var array{baseurl: string} $uploads */
+            $uploads = wp_get_upload_dir();
+            $body = ++$fetches === 1 ? '<img src="'.$uploads['baseurl'].'/2025/11/b.jpg">' : '<p>page</p>';
+
+            return ['headers' => [], 'body' => $body, 'response' => ['code' => 200, 'message' => 'OK'], 'cookies' => [], 'filename' => null];
+        });
+        $this->setRenderState([$parent]);
+        $filter = static function (string $query) use (&$counts, $results): string {
+            if (! str_contains($query, 'r.ref_count = COALESCE') || ++$counts !== 1) {
+                return $query;
+            }
+
+            return str_replace($results, 'mra_missing_table', $query);
+        };
+
+        $this->suppressedErrors = true;
+        $wpdb->suppress_errors(true);
+        add_filter('query', $filter);
+        $state = UAMS_MRA_Scanner::step();
+        remove_filter('query', $filter);
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->assertSame('1', $wpdb->get_var($wpdb->prepare('SELECT ref_count FROM %i WHERE attachment_id = %d', $results, $others[0])));
+    }
+
+    public function test_a_failed_closing_recount_is_taken_again_without_fetching_the_pages_again(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        [$parent] = $this->renderParent(['a.jpg']);
+        $fetched = $this->servePages([$parent => ['a.jpg']]);
+        $this->setRenderState([$parent]);
+        $results = UAMS_MRA_Store::results_table();
+        $filter = static fn (string $query): string => str_contains($query, "source_type = 'render' )")
+            ? str_replace($results, 'mra_missing_table', $query)
+            : $query;
+
+        $this->suppressedErrors = true;
+        $wpdb->suppress_errors(true);
+        add_filter('query', $filter);
+        $state = UAMS_MRA_Scanner::step();
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->assertSame('render', $state['step']);
+        $this->assertSame([], $state['render_queue']);
+        $this->assertSame(['pages' => 1, 'found' => 1, 'absent' => 0, 'error' => 0, 'offsite' => 0], $state['render_stats']);
+
+        // It goes on failing, so the scan stops.
+        $state = UAMS_MRA_Scanner::step();
+        remove_filter('query', $filter);
+
+        $this->assertIsArray($state['error']);
+        $this->assertSame($results, $state['error']['table']);
+        $this->assertSame([$parent], $fetched->getArrayCopy());
+    }
+
+    /**
      * A published page with unexplained files attached to it.
      *
      * @param  list<string>  $names

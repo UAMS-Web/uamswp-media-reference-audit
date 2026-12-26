@@ -283,8 +283,30 @@ class UAMS_MRA_Store
         // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds the fixed `%d`/`%s` tuples, and the table name and every value are bound through `prepare()`.
         /** @var string $statement */
         $statement = $wpdb->prepare($sql, self::refs_table(), ...$args);
-        $wpdb->query($statement);
+        self::write($statement, self::refs_table());
         // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+    }
+
+    /**
+     * Run a write of the references or results, and stop the scan when it fails.
+     *
+     * A reference that is silently lost leaves a used file looking unused, which makes it a candidate for deletion.
+     *
+     * @param  string  $statement  The prepared query.
+     * @param  string  $table  The table being written, for the stored error.
+     *
+     * @throws UAMS_MRA_Scan_Write_Exception When the write fails.
+     */
+    private static function write(string $statement, string $table): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- every caller passes the result of `prepare()`.
+        if ($wpdb->query($statement) === false) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is stored for the scan state, and the view escapes it.
+            throw new UAMS_MRA_Scan_Write_Exception($table, sprintf('Could not write %s: %s', $table, $wpdb->last_error ?: 'the query was empty'));
+        }
     }
 
     /**
@@ -329,19 +351,46 @@ class UAMS_MRA_Store
             return;
         }
 
-        foreach (array_chunk($ids, 200) as $chunk) {
-            /** @var literal-string $placeholders */
-            $placeholders = implode(',', array_fill(0, count($chunk), '%d'));
-            $sql = "UPDATE %i r SET
-				r.ref_count = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id ),
-				r.ref_count_strict = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id AND f.confidence >= 2 )
-				WHERE r.attachment_id IN ({$placeholders})";
-            // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound ID, and the table names and every ID are bound through `prepare()`.
-            /** @var string $statement */
-            $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table(), self::refs_table(), ...$chunk);
-            $wpdb->query($statement);
-            // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
-        }
+        // One statement for all of them, never chunks. A count that is partly written is not made good by a retry:
+        // the render step skips a page once its own files are counted, so the rest would stay at no references.
+        /** @var literal-string $placeholders */
+        $placeholders = implode(',', array_fill(0, count($ids), '%d'));
+        // The references are read once: MySQL cannot open a temporary table twice in one statement.
+        $sql = "UPDATE %i r LEFT JOIN (
+				SELECT attachment_id, COUNT(*) AS total, SUM( confidence >= 2 ) AS strict_total
+				FROM %i WHERE attachment_id IN ({$placeholders}) GROUP BY attachment_id
+			) f ON f.attachment_id = r.attachment_id
+			SET r.ref_count = COALESCE( f.total, 0 ), r.ref_count_strict = COALESCE( f.strict_total, 0 )
+			WHERE r.attachment_id IN ({$placeholders})";
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound ID, and the table names and every ID are bound through `prepare()`.
+        /** @var string $statement */
+        $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table(), ...$ids, ...$ids);
+        self::write($statement, self::results_table());
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+    }
+
+    /**
+     * Recompute the counts of every file a rendered page was found to display.
+     *
+     * The render step counts as it goes, but a count that fails is only made good if the retried page fetches and
+     * still shows the file. This takes its list from the references themselves, so it does not depend on either.
+     *
+     * @throws UAMS_MRA_Scan_Write_Exception When the write fails.
+     */
+    public static function recount_render_refs(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $sql = "UPDATE %i r INNER JOIN (
+				SELECT attachment_id, COUNT(*) AS total, SUM( confidence >= 2 ) AS strict_total
+				FROM %i GROUP BY attachment_id HAVING SUM( source_type = 'render' ) > 0
+			) f ON f.attachment_id = r.attachment_id
+			SET r.ref_count = f.total, r.ref_count_strict = f.strict_total";
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds fixed text, and both table names are bound through `prepare()`.
+        /** @var string $statement */
+        $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table());
+        self::write($statement, self::results_table());
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
     }
 
     /**
@@ -382,7 +431,7 @@ class UAMS_MRA_Store
             // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound ID, and the table name and every value are bound through `prepare()`.
             /** @var string $statement */
             $statement = $wpdb->prepare($sql, ...$args);
-            $wpdb->query($statement);
+            self::write($statement, self::results_table());
             // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
         }
     }
