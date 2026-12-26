@@ -238,7 +238,7 @@ class UAMS_MRA_Index
             // A name that is not UTF-8, such as one decoded from a Latin-1 `%E9`, matches no stored row, and
             // `$wpdb` refuses the whole query that carries it, which would fail the read on every attempt.
             if ($base_norm !== '' && mb_check_encoding($base_norm, 'UTF-8')) {
-                $bases[$base_norm] = true;
+                $bases[$base_norm] = $base_norm;
             }
         }
 
@@ -250,9 +250,9 @@ class UAMS_MRA_Index
         $out = [];
 
         // Chunk to keep the IN() lists inside packet limits.
-        foreach (array_chunk(array_keys($bases), 400) as $chunk) {
+        foreach (array_chunk($bases, 400) as $chunk) {
             /** @var literal-string $placeholders */
-            $placeholders = implode(',', array_fill(0, count($chunk), '%s'));
+            $placeholders = rtrim(str_repeat('%s,', count($chunk)), ',');
             $sql = "SELECT attachment_id, base_norm FROM %i WHERE base_norm IN ({$placeholders})";
             // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%s` per bound base name, and the table name and every name are bound through `prepare()`.
             /** @var list<object{attachment_id: string, base_norm: string}> $found_rows */
@@ -279,7 +279,7 @@ class UAMS_MRA_Index
     {
         global $wpdb;
         /** @var wpdb $wpdb */
-        $ids = array_values(array_unique(array_filter(array_map(intval(...), $ids))));
+        $ids = array_unique(array_filter(array_map(intval(...), $ids)));
         if ($ids === []) {
             return [];
         }
@@ -287,7 +287,7 @@ class UAMS_MRA_Index
         $out = [];
         foreach (array_chunk($ids, 500) as $chunk) {
             /** @var literal-string $placeholders */
-            $placeholders = implode(',', array_fill(0, count($chunk), '%d'));
+            $placeholders = rtrim(str_repeat('%d,', count($chunk)), ',');
             $sql = "SELECT attachment_id FROM %i WHERE attachment_id IN ({$placeholders})";
             // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound ID, and the table name and every ID are bound through `prepare()`.
             /** @var list<string> $found */

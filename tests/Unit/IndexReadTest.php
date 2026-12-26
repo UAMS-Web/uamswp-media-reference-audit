@@ -23,10 +23,15 @@ function index_read_wpdb(mixed $rows, string $error = ''): void
 
         public string $last_error = '';
 
+        /** @var list<array{string, list<mixed>}> */
+        public array $prepared = [];
+
         public function __construct(private readonly mixed $rows, private readonly string $error) {}
 
         public function prepare(string $query, mixed ...$args): string
         {
+            $this->prepared[] = [$query, array_values($args)];
+
             return $query;
         }
 
@@ -44,6 +49,19 @@ function index_read_wpdb(mixed $rows, string $error = ''): void
             return $this->rows;
         }
     };
+}
+
+/**
+ * Every query the stand-in prepared, with the values bound to it.
+ *
+ * @return list<array{string, list<mixed>}>
+ */
+function index_read_prepared(): array
+{
+    /** @var object{prepared: list<array{string, list<mixed>}>} $wpdb */
+    $wpdb = $GLOBALS['wpdb'];
+
+    return $wpdb->prepared;
 }
 
 afterEach(function (): void {
@@ -82,3 +100,37 @@ it('reads no rows as nothing found', function (Closure $read, string $what, arra
 
     expect($read())->toBe($empty);
 })->with('index reads');
+
+it('binds each base name once and maps every row to its ID', function (): void {
+    index_read_wpdb([
+        (object) ['attachment_id' => '3', 'base_norm' => 'a.jpg'],
+        (object) ['attachment_id' => '9', 'base_norm' => 'a.jpg'],
+    ]);
+
+    $map = UAMS_MRA_Index::resolve_map(['2025/11/a.jpg', '2025/12/a.jpg', '', '123']);
+
+    expect($map)->toBe(['a.jpg' => [3, 9]])
+        ->and(index_read_prepared())->toBe([
+            ['SELECT attachment_id, base_norm FROM %i WHERE base_norm IN (%s,%s)', ['wp_uams_mra_index', 'a.jpg', '123']],
+        ]);
+});
+
+it('binds only real IDs, each once, and returns the ones found as integers', function (): void {
+    index_read_wpdb(['3', '5']);
+
+    expect(UAMS_MRA_Index::filter_attachment_ids(['3', 0, 3, 'x', 5]))->toBe([3, 5])
+        ->and(index_read_prepared())->toBe([
+            ['SELECT attachment_id FROM %i WHERE attachment_id IN (%d,%d)', ['wp_uams_mra_index', 3, 5]],
+        ]);
+});
+
+it('splits a long list into queries of a fixed size', function (Closure $read, int $size): void {
+    index_read_wpdb([]);
+
+    $read($size + 1);
+
+    expect(array_map(static fn (array $call): int => count($call[1]) - 1, index_read_prepared()))->toBe([$size, 1]);
+})->with([
+    'resolve_map' => [static fn (int $count): array => UAMS_MRA_Index::resolve_map(array_map(static fn (int $i): string => $i.'.jpg', range(1, $count))), 400],
+    'filter_attachment_ids' => [static fn (int $count): array => UAMS_MRA_Index::filter_attachment_ids(range(1, $count)), 500],
+]);
