@@ -1605,6 +1605,28 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertStringContainsString('Pages are saved through the editor', $html);
     }
 
+    public function test_the_apply_button_supplies_its_counts_with_the_resized_box_unticked_and_ticked(): void
+    {
+        $this->verdict('identical', 2, 3);
+        $this->verdict('sideloaded', 1, 4);
+        $this->verdict('resized', 5, 2);
+
+        $html = $this->offsite();
+
+        $this->assertStringContainsString('data-label="Repoint 3 files (10 stored URLs)"', $html);
+        $this->assertStringContainsString('data-label-resized="Repoint 8 files (20 stored URLs)"', $html);
+    }
+
+    public function test_both_apply_labels_match_without_resized_matches(): void
+    {
+        $this->verdict('identical', 2, 3);
+
+        $html = $this->offsite();
+
+        $this->assertStringContainsString('data-label="Repoint 2 files (6 stored URLs)"', $html);
+        $this->assertStringContainsString('data-label-resized="Repoint 2 files (6 stored URLs)"', $html);
+    }
+
     public function test_resized_matches_get_their_own_checkbox_with_a_count(): void
     {
         $this->verdict('identical', 1);

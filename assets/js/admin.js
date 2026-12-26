@@ -329,6 +329,16 @@
 		var resizedBox = document.getElementById( 'uams-mra-repoint-resized' );
 		var status = document.getElementById( 'uams-mra-repoint-status' );
 
+		if ( resizedBox && applyBtn ) {
+			var relabel = function () {
+				applyBtn.textContent = applyBtn.getAttribute( resizedBox.checked ? 'data-label-resized' : 'data-label' );
+			};
+
+			resizedBox.addEventListener( 'change', relabel );
+			// A browser can restore the box as ticked when the page is reloaded.
+			relabel();
+		}
+
 		var repointPost = function ( action, extra ) {
 			var body = new FormData();
 			body.append( 'action', action );
