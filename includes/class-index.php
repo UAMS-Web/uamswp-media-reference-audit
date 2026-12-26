@@ -33,6 +33,9 @@ class UAMS_MRA_Index
         mb_substitute_character(0x5F);
         $file = mb_scrub(rawurldecode($file), 'UTF-8');
         mb_substitute_character($substitute);
+        // A `?` or `#` that was written as an escape is part of the name. A base name is normalized again when it is
+        // looked up, so left in place the second pass would cut the name there.
+        $file = str_replace(['?', '#'], '_', $file);
 
         // One separator, whatever the source wrote: dirname() and basename() read a
         // backslash as one only on Windows, so left alone the same value would split

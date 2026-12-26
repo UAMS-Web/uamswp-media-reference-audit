@@ -57,6 +57,17 @@ it('drops a query string and a fragment before it looks at the name', function (
     expect($base_norm)->toBe('hero.jpg');
 });
 
+it('gives the same base name when its own result is passed back in', function (string $file, string $expected): void {
+    [, $base_norm] = UAMS_MRA_Index::normalize($file);
+
+    expect($base_norm)->toBe($expected)
+        ->and(UAMS_MRA_Index::normalize($base_norm)[1])->toBe($expected);
+})->with([
+    'an escaped question mark' => ['2025/11/a%3F.jpg', 'a_.jpg'],
+    'an escaped hash' => ['2025/11/a%23b.jpg', 'a_b.jpg'],
+    'an escape and a query string' => ['2025/11/a%3Fb.jpg?ver=3', 'a_b.jpg'],
+]);
+
 it('returns two empty strings for an empty path', function (): void {
     expect(UAMS_MRA_Index::normalize(''))->toBe(['', '']);
 });

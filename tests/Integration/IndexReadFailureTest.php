@@ -311,6 +311,19 @@ final class IndexReadFailureTest extends IntegrationTestCase
         $this->assertSame('offsite', $this->renderResult($files[1]));
     }
 
+    public function test_a_name_that_decodes_to_a_question_mark_is_found_by_its_base_name(): void
+    {
+        $id = self::factory()->attachment->create(['post_mime_type' => 'image/jpeg']);
+        update_post_meta($id, '_wp_attached_file', '2025/11/plan%3F.jpg');
+        UAMS_MRA_Index::build_batch($id - 1, 1);
+
+        [, $base_norm] = UAMS_MRA_Index::normalize('2025/11/plan%3F.jpg');
+
+        // The rendered-page check and repoint both look up a name that is already normalized.
+        $this->assertSame([$id], UAMS_MRA_Index::resolve_paths([$base_norm]));
+        $this->assertSame([$base_norm => [$id]], UAMS_MRA_Index::resolve_map([$base_norm]));
+    }
+
     /**
      * @return array<string, array{string, string, string, list<string>}> The store method, part of its write, the table it writes, and the files the page shows.
      */
