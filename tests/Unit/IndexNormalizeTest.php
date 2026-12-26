@@ -63,9 +63,9 @@ it('gives the same base name when its own result is passed back in', function (s
     expect($base_norm)->toBe($expected)
         ->and(UAMS_MRA_Index::normalize($base_norm)[1])->toBe($expected);
 })->with([
-    'an escaped question mark' => ['2025/11/a%3F.jpg', 'a_.jpg'],
-    'an escaped hash' => ['2025/11/a%23b.jpg', 'a_b.jpg'],
-    'an escape and a query string' => ['2025/11/a%3Fb.jpg?ver=3', 'a_b.jpg'],
+    'an escaped question mark' => ['2025/11/a%3F.jpg', 'a*.jpg'],
+    'an escaped hash' => ['2025/11/a%23b.jpg', 'a*b.jpg'],
+    'an escape and a query string' => ['2025/11/a%3Fb.jpg?ver=3', 'a*b.jpg'],
 ]);
 
 it('returns two empty strings for an empty path', function (): void {
