@@ -271,4 +271,164 @@ final class IndexReadFailureTest extends IntegrationTestCase
         // As the render check and repoint look it up: by a base name that is already normalized.
         $this->assertSame([$attachment], UAMS_MRA_Index::resolve_paths([UAMS_MRA_Index::normalize('caf%E9.jpg')[1]]));
     }
+
+    public function test_a_failed_index_read_on_a_later_render_page_keeps_the_earlier_pages(): void
+    {
+        [$first, $firstFiles] = $this->renderParent(['a.jpg']);
+        [$second, $secondFiles] = $this->renderParent(['b.jpg']);
+        $fetched = $this->servePages([$first => ['a.jpg'], $second => ['b.jpg']]);
+        $this->setRenderState([$first, $second]);
+
+        // The first page's lookup succeeds, and every one after it fails.
+        $state = $this->stepFailingIndexReads(static fn (int $read): bool => $read > 1);
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->assertSame([$second], $state['render_queue']);
+        $this->assertSame(['pages' => 1, 'found' => 1, 'absent' => 0, 'error' => 0, 'offsite' => 0], $state['render_stats']);
+        $this->assertSame('found', $this->renderResult($firstFiles[0]));
+
+        $state = UAMS_MRA_Scanner::step();
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->assertSame(['pages' => 2, 'found' => 2, 'absent' => 0, 'error' => 0, 'offsite' => 0], $state['render_stats']);
+        $this->assertSame('found', $this->renderResult($secondFiles[0]));
+        // The second page is fetched again, and the first is not.
+        $this->assertSame([$first, $second, $second], $fetched->getArrayCopy());
+    }
+
+    public function test_a_failed_read_of_the_offsite_names_leaves_the_found_files_marked_found(): void
+    {
+        [$parent, $files] = $this->renderParent(['a.jpg', 'b.jpg']);
+        $this->servePages([$parent => ['a.jpg']], 'https://old.example.edu/wp-content/uploads/sites/2/2020/01/b.jpg');
+        $this->setRenderState([$parent]);
+
+        // The page's second lookup, of the names it serves from another host, fails once.
+        $state = $this->stepFailingIndexReads(static fn (int $read): bool => $read === 2);
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->assertSame(['pages' => 1, 'found' => 1, 'absent' => 0, 'error' => 0, 'offsite' => 1], $state['render_stats']);
+        $this->assertSame('found', $this->renderResult($files[0]));
+        $this->assertSame('offsite', $this->renderResult($files[1]));
+    }
+
+    /**
+     * A published page with unexplained files attached to it.
+     *
+     * @param  list<string>  $names
+     * @return array{int, list<int>} The page ID and the attachment IDs.
+     */
+    private function renderParent(array $names): array
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $parent = self::factory()->post->create(['post_status' => 'publish']);
+        $ids = [];
+
+        foreach ($names as $name) {
+            $id = self::factory()->attachment->create(['post_mime_type' => 'image/jpeg', 'post_parent' => $parent]);
+            update_post_meta($id, '_wp_attached_file', '2025/11/'.$name);
+            UAMS_MRA_Index::build_batch($id - 1, 1);
+            $wpdb->replace(UAMS_MRA_Store::results_table(), ['attachment_id' => $id, 'parent_id' => $parent, 'is_attached' => 1, 'ref_count' => 0]);
+            $ids[] = $id;
+        }
+
+        return [$parent, $ids];
+    }
+
+    /**
+     * Answer the render check's requests, one page of uploads images per parent.
+     *
+     * @param  array<int, list<string>>  $pages  Parent ID => names of the local files its page shows.
+     * @param  string  $foreign  An image each page serves from another host, or none.
+     * @return \ArrayObject<int, int> The parent IDs, in the order their pages were fetched.
+     */
+    private function servePages(array $pages, string $foreign = ''): \ArrayObject
+    {
+        /** @var array{baseurl: string} $uploads */
+        $uploads = wp_get_upload_dir();
+        /** @var \ArrayObject<int, int> $fetched */
+        $fetched = new \ArrayObject;
+        $links = [];
+
+        foreach (array_keys($pages) as $parent) {
+            $links[(string) get_permalink($parent)] = $parent;
+        }
+
+        add_filter('pre_http_request', static function ($pre, array $args, string $url) use ($pages, $foreign, $uploads, $links, $fetched) {
+            foreach ($links as $link => $parent) {
+                if (str_starts_with($url, $link)) {
+                    $fetched->append($parent);
+                    $body = $foreign === '' ? '' : '<img src="'.$foreign.'">';
+
+                    foreach ($pages[$parent] as $name) {
+                        $body .= '<img src="'.$uploads['baseurl'].'/2025/11/'.$name.'">';
+                    }
+
+                    return ['headers' => [], 'body' => $body, 'response' => ['code' => 200, 'message' => 'OK'], 'cookies' => [], 'filename' => null];
+                }
+            }
+
+            return $pre;
+        }, 10, 3);
+
+        return $fetched;
+    }
+
+    /**
+     * @param  list<int>  $queue
+     */
+    private function setRenderState(array $queue): void
+    {
+        UAMS_MRA_Scanner::set_state([
+            'step' => 'render',
+            'cursor' => 0,
+            'processed' => 0,
+            'attachments' => 2,
+            'started' => time(),
+            'finished' => 0,
+            'site_queue' => [],
+            'render_queue' => $queue,
+            'settings' => uams_mra_default_settings(),
+            'counts' => [],
+            'message' => '',
+        ]);
+    }
+
+    /**
+     * Take one scan step while the chosen reads of the index by name fail.
+     *
+     * @param  \Closure(int): bool  $fails  Whether the read with this number, from 1, fails.
+     * @return array<string, mixed>
+     */
+    private function stepFailingIndexReads(\Closure $fails): array
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $index = UAMS_MRA_Store::index_table();
+        $read = 0;
+        $filter = static function (string $query) use (&$read, $fails, $index): string {
+            if (! str_contains($query, 'SELECT attachment_id, base_norm FROM') || ! $fails(++$read)) {
+                return $query;
+            }
+
+            return str_replace($index, 'mra_missing_table', $query);
+        };
+
+        $this->suppressedErrors = true;
+        $wpdb->suppress_errors(true);
+        add_filter('query', $filter);
+        $state = UAMS_MRA_Scanner::step();
+        remove_filter('query', $filter);
+
+        return $state;
+    }
+
+    private function renderResult(int $attachment): string
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $table = UAMS_MRA_Store::results_table();
+
+        return (string) $wpdb->get_var($wpdb->prepare('SELECT render_state FROM %i WHERE attachment_id = %d', $table, $attachment));
+    }
 }

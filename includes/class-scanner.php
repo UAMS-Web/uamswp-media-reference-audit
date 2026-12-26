@@ -1331,11 +1331,99 @@ class UAMS_MRA_Scanner
             ];
 
         foreach ($batch as $index => $parent_id) {
-            // Re-read per page rather than once per batch. An earlier page in
-            // this same batch may have cleared a file that hangs off a later
-            // parent, and a stale list would then mark that live file absent.
             try {
+                // Re-read per page rather than once per batch. An earlier page in
+                // this same batch may have cleared a file that hangs off a later
+                // parent, and a stale list would then mark that live file absent.
                 $pending = self::pending_attachment_ids([$parent_id]);
+                $pending = $pending[$parent_id] ?? [];
+
+                if (empty($pending)) {
+                    continue;
+                }
+
+                $url = get_permalink($parent_id);
+
+                if (! $url) {
+                    UAMS_MRA_Store::set_render_state($pending, 'skipped');
+
+                    continue;
+                }
+
+                $body = self::fetch_rendered($url, $token);
+
+                if ($body === null) {
+                    $stats['pages']++;
+                    UAMS_MRA_Store::set_render_state($pending, 'error', $url);
+                    $stats['error'] += count($pending);
+
+                    continue;
+                }
+
+                // Both index reads come before the first write, so a failed one leaves this page as it was.
+                $found = UAMS_MRA_Index::resolve_paths(self::extract_paths($body));
+
+                // The list is only counted and bound as placeholders, so its keys are never read.
+                // @pest-mutate-ignore:UnwrapArrayValues
+                $here = array_values(array_intersect($pending, $found));
+                // The list is only counted and bound as placeholders, so its keys are never read.
+                // @pest-mutate-ignore:UnwrapArrayValues
+                $unmatched = array_values(array_diff($pending, $found));
+
+                // Whatever this page did not serve from our own uploads, check
+                // against every other host it pulls uploads from. Precedence runs
+                // found, then offsite, then absent: the strongest evidence wins.
+                $offsite = [];
+
+                if ($unmatched !== []) {
+                    $offsite = array_intersect_key(self::extract_offsite_uploads($body), array_flip($unmatched));
+                }
+
+                $stats['pages']++;
+
+                if ($found !== []) {
+                    $refs = [];
+                    $label = __('Rendered page: ', 'uams-mra').get_the_title($parent_id);
+
+                    foreach ($found as $attachment_id) {
+                        // The value is stored in an integer column, so a numeric string is stored as the same integer.
+                        // @pest-mutate-ignore:RemoveIntegerCast
+                        $refs[] = [
+                            'attachment_id' => $attachment_id,
+                            'source_type' => 'render',
+                            'source_id' => (int) $parent_id,
+                            'source_label' => $label,
+                            'confidence' => 2,
+                        ];
+                    }
+
+                    UAMS_MRA_Store::add_refs($refs);
+
+                    // The page was parsed whole, so a file that belongs to some other
+                    // parent but is displayed here gets cleared too, for free.
+                    UAMS_MRA_Store::recount_refs($found);
+                }
+
+                // The list is only counted and bound as placeholders, so its keys are never read.
+                // @pest-mutate-ignore:UnwrapArrayValues
+                $absent = array_values(array_diff($unmatched, array_keys($offsite)));
+
+                UAMS_MRA_Store::set_render_state($here, 'found', $url);
+                UAMS_MRA_Store::set_render_state($absent, 'absent', $url);
+
+                foreach (self::group_by_host($offsite) as $host => $ids) {
+                    UAMS_MRA_Store::set_render_state(
+                        $ids,
+                        'offsite',
+                        $url,
+                        /* translators: %s: hostname serving a file of the same name. */
+                        sprintf(__('Served from %s', 'uams-mra'), $host)
+                    );
+                }
+
+                $stats['found'] += count($here);
+                $stats['absent'] += count($absent);
+                $stats['offsite'] += count($offsite);
             } catch (UAMS_MRA_Scan_Read_Exception $uAMSMRAScanReadException) {
                 // On the first page nothing is written yet, so the batch can be tried again as it was.
                 if ($index === 0) {
@@ -1349,92 +1437,6 @@ class UAMS_MRA_Scanner
 
                 break;
             }
-
-            $pending = $pending[$parent_id] ?? [];
-
-            if (empty($pending)) {
-                continue;
-            }
-
-            $url = get_permalink($parent_id);
-
-            if (! $url) {
-                UAMS_MRA_Store::set_render_state($pending, 'skipped');
-
-                continue;
-            }
-
-            $body = self::fetch_rendered($url, $token);
-            $stats['pages']++;
-
-            if ($body === null) {
-                UAMS_MRA_Store::set_render_state($pending, 'error', $url);
-                $stats['error'] += count($pending);
-
-                continue;
-            }
-
-            $found = UAMS_MRA_Index::resolve_paths(self::extract_paths($body));
-
-            if ($found !== []) {
-                $refs = [];
-                $label = __('Rendered page: ', 'uams-mra').get_the_title($parent_id);
-
-                foreach ($found as $attachment_id) {
-                    // The value is stored in an integer column, so a numeric string is stored as the same integer.
-                    // @pest-mutate-ignore:RemoveIntegerCast
-                    $refs[] = [
-                        'attachment_id' => $attachment_id,
-                        'source_type' => 'render',
-                        'source_id' => (int) $parent_id,
-                        'source_label' => $label,
-                        'confidence' => 2,
-                    ];
-                }
-
-                UAMS_MRA_Store::add_refs($refs);
-
-                // The page was parsed whole, so a file that belongs to some other
-                // parent but is displayed here gets cleared too, for free.
-                UAMS_MRA_Store::recount_refs($found);
-            }
-
-            // The list is only counted and bound as placeholders, so its keys are never read.
-            // @pest-mutate-ignore:UnwrapArrayValues
-            $here = array_values(array_intersect($pending, $found));
-            // The list is only counted and bound as placeholders, so its keys are never read.
-            // @pest-mutate-ignore:UnwrapArrayValues
-            $unmatched = array_values(array_diff($pending, $found));
-
-            // Whatever this page did not serve from our own uploads, check
-            // against every other host it pulls uploads from. Precedence runs
-            // found, then offsite, then absent: the strongest evidence wins.
-            $offsite = [];
-
-            if ($unmatched !== []) {
-                $offsite = array_intersect_key(self::extract_offsite_uploads($body), array_flip($unmatched));
-            }
-
-            // The list is only counted and bound as placeholders, so its keys are never read.
-            // @pest-mutate-ignore:UnwrapArrayValues
-            $absent = array_values(array_diff($unmatched, array_keys($offsite)));
-
-            UAMS_MRA_Store::set_render_state($here, 'found', $url);
-            UAMS_MRA_Store::set_render_state($absent, 'absent', $url);
-
-            foreach (self::group_by_host($offsite) as $host => $ids) {
-                UAMS_MRA_Store::set_render_state(
-                    $ids,
-                    'offsite',
-                    $url,
-                    /* translators: %s: hostname serving a file of the same name. */
-                    sprintf(__('Served from %s', 'uams-mra'), $host)
-                );
-            }
-
-            $stats['found'] += count($here);
-            $stats['absent'] += count($absent);
-            $stats['offsite'] += count($offsite);
         }
 
         $state['render_stats'] = $stats;
