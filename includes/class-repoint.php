@@ -530,7 +530,7 @@ class UAMS_MRA_Repoint
             return $out;
         }
 
-        $local_id = array_key_first($candidates);
+        $local_id = key($candidates);
         $local_url = $candidates[$local_id];
         $out['local_id'] = $local_id;
         $sized = self::parse_size($url);
