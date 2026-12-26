@@ -1244,6 +1244,23 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertStringNotContainsString('report.pdf', $html);
     }
 
+    public function test_a_failed_read_of_the_repoint_counts_shows_an_error_naming_the_table_and_no_report(): void
+    {
+        $this->seedOffsite();
+        $this->failReadsContaining('COUNT(*) AS rows_affected');
+
+        $html = $this->offsite();
+
+        $this->assertStringContainsString('<h1>Offsite Media</h1>', $html);
+        $this->assertStringContainsString('notice notice-error inline', $html);
+        $this->assertStringContainsString('The offsite media report could not be shown because reading it from the database failed.', $this->tidy($html));
+        $this->assertStringContainsString('<code>Could not read '.esc_html(UAMS_MRA_Store::offsite_table()).': ', $html);
+        $this->assertStringContainsString('mra_missing_table', $html);
+        $this->assertStringNotContainsString('uams-mra-cards', $html);
+        $this->assertStringNotContainsString('uams-mra-repoint', $html);
+        $this->assertStringNotContainsString('report.pdf', $html);
+    }
+
     public function test_an_offsite_report_whose_reads_succeed_shows_no_error(): void
     {
         $this->seedOffsite();
