@@ -8,6 +8,7 @@
     },
     "require-dev": {
         "brain/monkey": "^2.7",
+        "cweagans/composer-patches": "^2.0",
         "dealerdirect/phpcodesniffer-composer-installer": "^1.2",
         "laravel/pint": "^1.13",
         "pestphp/pest": "^5.3",
@@ -16,12 +17,14 @@
         "phpstan/phpstan": "^2.1",
         "rector/rector": "^2.5",
         "szepeviktor/phpstan-wordpress": "^2.0",
+        "uams-web/patches-pest-plugin-mutate": "^1.6",
         "wp-coding-standards/wpcs": "^3.4"
     },
     "config": {
         "allow-plugins": {
             "pestphp/pest-plugin": true,
-            "dealerdirect/phpcodesniffer-composer-installer": true
+            "dealerdirect/phpcodesniffer-composer-installer": true,
+            "cweagans/composer-patches": true
         },
         "platform": {
             "php": "8.4.27"
@@ -47,7 +50,7 @@
         "test:unit": "pest",
         "mutate": [
             "Composer\\Config::disableProcessTimeout",
-            "pest tests/Unit/*Test.php --mutate --covered-only --path=includes"
+            "@php scripts/mutate.php"
         ],
         "test:integration": "@php tests/Integration/vendor/bin/phpunit --configuration tests/Integration/phpunit.xml",
         "test:mutation-instrument": "@php scripts/check-mutation-instrument.php",
