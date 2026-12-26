@@ -407,9 +407,12 @@ class UAMS_MRA_List_Table extends WP_List_Table
         $out .= '<div class="uams-mra-meta">ID '.$id.' &middot; '.esc_html($item['mime']).'</div>';
 
         // Equivalent: esc_url() reads false and null as the empty string, so the casts change nothing.
-        // @pest-mutate-ignore:RemoveStringCast
         $actions = [
+            // owner: @joshdaugherty, review: 2027-01-26
+            // @pest-mutate-ignore:RemoveStringCast
             'edit' => '<a href="'.esc_url((string) get_edit_post_link($id)).'">'.esc_html__('Edit', 'uams-mra').'</a>',
+            // owner: @joshdaugherty, review: 2027-01-26
+            // @pest-mutate-ignore:RemoveStringCast
             'view' => '<a href="'.esc_url((string) wp_get_attachment_url($id)).'" target="_blank" rel="noopener">'.esc_html__('Open file', 'uams-mra').'</a>',
         ];
 
