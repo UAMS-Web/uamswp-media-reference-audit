@@ -790,6 +790,27 @@ final class ArchiveTest extends IntegrationTestCase
         $this->assertSame([$relative, 'manifest.csv'], $this->entries($job, 1));
     }
 
+    public function test_a_backslash_in_a_file_name_is_not_read_as_a_folder(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('Windows does not allow a backslash in a file name.');
+        }
+
+        /** @var array{basedir: string, baseurl: string} $uploads */
+        $uploads = wp_get_upload_dir();
+        $path = trailingslashit($uploads['basedir']).'back\\slash.txt';
+        wp_mkdir_p($uploads['basedir']);
+        file_put_contents($path, 'backslash');
+        $this->files[] = $path;
+        $id = (int) wp_insert_attachment(['post_title' => 'backslash', 'post_status' => 'inherit', 'post_mime_type' => 'text/plain']);
+        update_post_meta($id, '_wp_attached_file', wp_slash('back\\slash.txt'));
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame(['back\\slash.txt', 'manifest.csv'], $this->entries($job, 1));
+    }
+
     public function test_the_manifest_describes_each_file_for_a_restore(): void
     {
         $parent = self::factory()->post->create(['post_title' => 'Parent page']);
