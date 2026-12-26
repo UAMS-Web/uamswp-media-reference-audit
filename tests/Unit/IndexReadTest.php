@@ -11,9 +11,9 @@ declare(strict_types=1);
 /**
  * Install a stand-in for $wpdb whose reads return `$rows` and leave `$error` behind.
  */
-function index_read_wpdb(mixed $rows, string $error = ''): void
+function index_read_wpdb(mixed $rows, string $error = '', mixed $charset = 'utf8mb4'): void
 {
-    $GLOBALS['wpdb'] = new class($rows, $error)
+    $GLOBALS['wpdb'] = new class($rows, $error, $charset)
     {
         public string $prefix = 'wp_';
 
@@ -26,7 +26,12 @@ function index_read_wpdb(mixed $rows, string $error = ''): void
         /** @var list<array{string, list<mixed>}> */
         public array $prepared = [];
 
-        public function __construct(private readonly mixed $rows, private readonly string $error) {}
+        public function __construct(private readonly mixed $rows, private readonly string $error, private readonly mixed $charset) {}
+
+        public function get_col_charset(string $table, string $column): mixed
+        {
+            return $this->charset;
+        }
 
         public function prepare(string $query, mixed ...$args): string
         {
@@ -133,4 +138,16 @@ it('splits a long list into queries of a fixed size', function (Closure $read, i
 })->with([
     'resolve_map' => [static fn (int $count): array => UAMS_MRA_Index::resolve_map(array_map(static fn (int $i): string => $i.'.jpg', range(1, $count))), 400],
     'filter_attachment_ids' => [static fn (int $count): array => UAMS_MRA_Index::filter_attachment_ids(range(1, $count)), 500],
+]);
+
+it('keeps a name that is not UTF-8 only where the index column can hold it', function (mixed $charset, bool $queryable): void {
+    index_read_wpdb([], '', $charset);
+
+    expect(UAMS_MRA_Index::is_queryable("caf\xE9.jpg"))->toBe($queryable)
+        ->and(UAMS_MRA_Index::is_queryable('café.jpg'))->toBeTrue();
+})->with([
+    'utf8mb4' => ['utf8mb4', false],
+    'utf8' => ['utf8', false],
+    'latin1' => ['latin1', true],
+    'unknown' => [false, true],
 ]);

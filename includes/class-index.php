@@ -235,9 +235,7 @@ class UAMS_MRA_Index
 
         foreach ($candidates as $candidate) {
             [, $base_norm] = self::normalize($candidate);
-            // A name that is not UTF-8, such as one decoded from a Latin-1 `%E9`, matches no stored row, and
-            // `$wpdb` refuses the whole query that carries it, which would fail the read on every attempt.
-            if ($base_norm !== '' && mb_check_encoding($base_norm, 'UTF-8')) {
+            if ($base_norm !== '' && self::is_queryable($base_norm)) {
                 $bases[$base_norm] = $base_norm;
             }
         }
@@ -264,6 +262,28 @@ class UAMS_MRA_Index
         }
 
         return $out;
+    }
+
+    /**
+     * Whether a base name can be bound into a query on the index.
+     *
+     * A name that is not UTF-8, such as one decoded from a Latin-1 `%E9`, matches no row in a UTF-8 column, and
+     * `$wpdb` refuses the whole query that carries it, which would fail the read on every attempt. A column in
+     * another character set, such as latin1, holds such bytes, so the name is kept there.
+     *
+     * @param  string  $base_norm  Normalized base name.
+     */
+    public static function is_queryable(string $base_norm): bool
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        if (mb_check_encoding($base_norm, 'UTF-8')) {
+            return true;
+        }
+
+        $charset = $wpdb->get_col_charset(UAMS_MRA_Store::index_table(), 'base_norm');
+
+        return ! is_string($charset) || ! str_starts_with($charset, 'utf8');
     }
 
     /**
