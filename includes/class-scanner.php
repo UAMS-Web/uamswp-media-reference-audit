@@ -892,6 +892,8 @@ class UAMS_MRA_Scanner
         UAMS_MRA_Store::set_prefix_override($target_prefix);
 
         // The table name is read after switch_to_blog(), which points `$wpdb->posts` at the sibling site.
+        // A failed read, here or in the index, must hand the site and the table prefix back before the retry or
+        // the stop, which run on this site.
         try {
             /** @var list<object{ID: string, post_type: string, post_title: string, post_status: string, post_content: string}> $rows */
             $rows = self::read_rows($wpdb->get_results(
@@ -905,44 +907,38 @@ class UAMS_MRA_Scanner
                     $limit
                 )
             ), $wpdb->posts);
-        } catch (UAMS_MRA_Scan_Read_Exception $uAMSMRAScanReadException) {
-            // Hand the site and the table prefix back before the retry or the stop, which run on this site.
+
+            $refs = [];
+
+            foreach ($rows as $row) {
+                $cursor = (int) $row->ID;
+
+                $paths = self::extract_paths($row->post_content, $target_base);
+                if ($paths === []) {
+                    continue;
+                }
+
+                foreach (UAMS_MRA_Index::resolve_paths($paths) as $attachment_id) {
+                    // The value is stored in an integer column, so a numeric string is stored as the same integer.
+                    // @pest-mutate-ignore:RemoveIntegerCast
+                    $refs[] = [
+                        'attachment_id' => $attachment_id,
+                        'source_type' => 'network',
+                        'source_id' => (int) $row->ID,
+                        'source_label' => get_bloginfo('name').': '.self::post_label($row),
+                        'site_id' => $site_id,
+                        'confidence' => 2,
+                    ];
+                }
+            }
+
+            UAMS_MRA_Store::add_refs($refs);
+        } finally {
             UAMS_MRA_Store::set_prefix_override(null);
             restore_current_blog();
-
-            throw $uAMSMRAScanReadException;
         }
-
-        $refs = [];
-
-        foreach ($rows as $row) {
-            $cursor = (int) $row->ID;
-
-            $paths = self::extract_paths($row->post_content, $target_base);
-            if ($paths === []) {
-                continue;
-            }
-
-            foreach (UAMS_MRA_Index::resolve_paths($paths) as $attachment_id) {
-                // The value is stored in an integer column, so a numeric string is stored as the same integer.
-                // @pest-mutate-ignore:RemoveIntegerCast
-                $refs[] = [
-                    'attachment_id' => $attachment_id,
-                    'source_type' => 'network',
-                    'source_id' => (int) $row->ID,
-                    'source_label' => get_bloginfo('name').': '.self::post_label($row),
-                    'site_id' => $site_id,
-                    'confidence' => 2,
-                ];
-            }
-        }
-
-        UAMS_MRA_Store::add_refs($refs);
 
         $exhausted = count($rows) < $limit;
-
-        UAMS_MRA_Store::set_prefix_override(null);
-        restore_current_blog();
 
         $state['processed'] += count($rows);
 
