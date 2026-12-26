@@ -175,4 +175,37 @@ final class IndexReadFailureTest extends IntegrationTestCase
         $this->assertSame($index, $error['table']);
         $this->assertSame($stopped, UAMS_MRA_Scanner::get_state());
     }
+
+    public function test_a_name_that_is_not_utf_8_does_not_stop_the_scan_or_hide_the_other_names(): void
+    {
+        $attachment = self::factory()->attachment->create(['post_mime_type' => 'image/jpeg']);
+        update_post_meta($attachment, '_wp_attached_file', '2025/11/a.jpg');
+        UAMS_MRA_Index::build_batch($attachment - 1, 1);
+
+        /** @var array{baseurl: string} $uploads */
+        $uploads = wp_get_upload_dir();
+        $folder = $uploads['baseurl'].'/2025/11/';
+        // A Latin-1 percent escape, as migrated content carries: it decodes to a byte the index column cannot hold.
+        $post = self::factory()->post->create(['post_content' => '<img src="'.$folder.'caf%E9.jpg"><img src="'.$folder.'a.jpg">']);
+
+        UAMS_MRA_Scanner::set_state([
+            'step' => 'posts',
+            'cursor' => $post - 1,
+            'processed' => 0,
+            'attachments' => 1,
+            'started' => time(),
+            'finished' => 0,
+            'site_queue' => [],
+            'render_queue' => [],
+            'settings' => uams_mra_default_settings(),
+            'counts' => [],
+            'message' => '',
+        ]);
+
+        $state = UAMS_MRA_Scanner::step();
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->assertSame([$attachment], UAMS_MRA_Index::resolve_paths(['caf%E9.jpg', 'a.jpg']));
+    }
 }
+

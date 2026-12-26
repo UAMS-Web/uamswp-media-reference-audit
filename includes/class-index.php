@@ -235,7 +235,9 @@ class UAMS_MRA_Index
 
         foreach ($candidates as $candidate) {
             [, $base_norm] = self::normalize($candidate);
-            if ($base_norm !== '') {
+            // A name that is not UTF-8, such as one decoded from a Latin-1 `%E9`, matches no stored row, and
+            // `$wpdb` refuses the whole query that carries it, which would fail the read on every attempt.
+            if ($base_norm !== '' && mb_check_encoding($base_norm, 'UTF-8')) {
                 $bases[$base_norm] = true;
             }
         }
