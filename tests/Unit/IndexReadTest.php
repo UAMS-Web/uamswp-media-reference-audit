@@ -188,3 +188,21 @@ it('writes nothing when there are no more attachments', function (): void {
 
     expect(index_read_prepared())->toHaveCount(1);
 });
+
+it('indexes a stored file name that holds a hash whole', function (): void {
+    index_read_wpdb([(object) ['ID' => '5', 'file' => '2025/11/report#1.pdf']]);
+
+    UAMS_MRA_Index::build_batch(0, 10);
+
+    $prepared = index_read_prepared();
+
+    expect($prepared[1][1])->toBe(['wp_uams_mra_index', 5, '2025/11/report*1.pdf', 'report*1.pdf']);
+});
+
+it('looks a link up both as a URL and as a whole file name', function (): void {
+    index_read_wpdb([]);
+
+    UAMS_MRA_Index::resolve_map(['report#1.pdf']);
+
+    expect(index_read_prepared()[0][1])->toBe(['wp_uams_mra_index', 'report', 'report*1.pdf']);
+});
