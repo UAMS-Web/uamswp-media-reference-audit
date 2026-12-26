@@ -21,6 +21,11 @@ class UAMS_MRA_Scan_Read_Exception extends RuntimeException
 }
 
 /**
+ * A write in a scan step failed. It is retried and it stops the scan as a failed read does.
+ */
+class UAMS_MRA_Scan_Write_Exception extends UAMS_MRA_Scan_Read_Exception {}
+
+/**
  * Walks every content source and records which attachments are referenced.
  *
  * @phpstan-type RenderStats array{pages: int, found: int, absent: int, error: int, offsite: int}
@@ -223,9 +228,16 @@ class UAMS_MRA_Scanner
             'message' => $failure->getMessage(),
             'attempts' => $attempts,
         ];
-        $state['message'] = sprintf(
+        /* translators: 1: database table name, 2: number of attempts, 3: the database error. */
+        $template = __('The scan stopped: the %1$s table could not be read after %2$d attempts. %3$s', 'uams-mra');
+
+        if ($failure instanceof UAMS_MRA_Scan_Write_Exception) {
             /* translators: 1: database table name, 2: number of attempts, 3: the database error. */
-            __('The scan stopped: the %1$s table could not be read after %2$d attempts. %3$s', 'uams-mra'),
+            $template = __('The scan stopped: the %1$s table could not be written after %2$d attempts. %3$s', 'uams-mra');
+        }
+
+        $state['message'] = sprintf(
+            $template,
             $failure->table,
             $attempts,
             $failure->getMessage()
@@ -892,6 +904,8 @@ class UAMS_MRA_Scanner
         UAMS_MRA_Store::set_prefix_override($target_prefix);
 
         // The table name is read after switch_to_blog(), which points `$wpdb->posts` at the sibling site.
+        // A failed read, here or in the index, must hand the site and the table prefix back before the retry or
+        // the stop, which run on this site.
         try {
             /** @var list<object{ID: string, post_type: string, post_title: string, post_status: string, post_content: string}> $rows */
             $rows = self::read_rows($wpdb->get_results(
@@ -905,44 +919,38 @@ class UAMS_MRA_Scanner
                     $limit
                 )
             ), $wpdb->posts);
-        } catch (UAMS_MRA_Scan_Read_Exception $uAMSMRAScanReadException) {
-            // Hand the site and the table prefix back before the retry or the stop, which run on this site.
+
+            $refs = [];
+
+            foreach ($rows as $row) {
+                $cursor = (int) $row->ID;
+
+                $paths = self::extract_paths($row->post_content, $target_base);
+                if ($paths === []) {
+                    continue;
+                }
+
+                foreach (UAMS_MRA_Index::resolve_paths($paths) as $attachment_id) {
+                    // The value is stored in an integer column, so a numeric string is stored as the same integer.
+                    // @pest-mutate-ignore:RemoveIntegerCast
+                    $refs[] = [
+                        'attachment_id' => $attachment_id,
+                        'source_type' => 'network',
+                        'source_id' => (int) $row->ID,
+                        'source_label' => get_bloginfo('name').': '.self::post_label($row),
+                        'site_id' => $site_id,
+                        'confidence' => 2,
+                    ];
+                }
+            }
+
+            UAMS_MRA_Store::add_refs($refs);
+        } finally {
             UAMS_MRA_Store::set_prefix_override(null);
             restore_current_blog();
-
-            throw $uAMSMRAScanReadException;
         }
-
-        $refs = [];
-
-        foreach ($rows as $row) {
-            $cursor = (int) $row->ID;
-
-            $paths = self::extract_paths($row->post_content, $target_base);
-            if ($paths === []) {
-                continue;
-            }
-
-            foreach (UAMS_MRA_Index::resolve_paths($paths) as $attachment_id) {
-                // The value is stored in an integer column, so a numeric string is stored as the same integer.
-                // @pest-mutate-ignore:RemoveIntegerCast
-                $refs[] = [
-                    'attachment_id' => $attachment_id,
-                    'source_type' => 'network',
-                    'source_id' => (int) $row->ID,
-                    'source_label' => get_bloginfo('name').': '.self::post_label($row),
-                    'site_id' => $site_id,
-                    'confidence' => 2,
-                ];
-            }
-        }
-
-        UAMS_MRA_Store::add_refs($refs);
 
         $exhausted = count($rows) < $limit;
-
-        UAMS_MRA_Store::set_prefix_override(null);
-        restore_current_blog();
 
         $state['processed'] += count($rows);
 
@@ -1301,6 +1309,8 @@ class UAMS_MRA_Scanner
     protected static function step_render($state)
     {
         if (empty($state['render_queue'])) {
+            UAMS_MRA_Store::recount_render_refs();
+
             return self::advance($state);
         }
 
@@ -1323,11 +1333,99 @@ class UAMS_MRA_Scanner
             ];
 
         foreach ($batch as $index => $parent_id) {
-            // Re-read per page rather than once per batch. An earlier page in
-            // this same batch may have cleared a file that hangs off a later
-            // parent, and a stale list would then mark that live file absent.
             try {
+                // Re-read per page rather than once per batch. An earlier page in
+                // this same batch may have cleared a file that hangs off a later
+                // parent, and a stale list would then mark that live file absent.
                 $pending = self::pending_attachment_ids([$parent_id]);
+                $pending = $pending[$parent_id] ?? [];
+
+                if (empty($pending)) {
+                    continue;
+                }
+
+                $url = get_permalink($parent_id);
+
+                if (! $url) {
+                    UAMS_MRA_Store::set_render_state($pending, 'skipped');
+
+                    continue;
+                }
+
+                $body = self::fetch_rendered($url, $token);
+
+                if ($body === null) {
+                    UAMS_MRA_Store::set_render_state($pending, 'error', $url);
+                    $stats['pages']++;
+                    $stats['error'] += count($pending);
+
+                    continue;
+                }
+
+                // Both index reads come before the first write, so a failed one leaves this page as it was.
+                $found = UAMS_MRA_Index::resolve_paths(self::extract_paths($body));
+
+                // The list is only counted and bound as placeholders, so its keys are never read.
+                // @pest-mutate-ignore:UnwrapArrayValues
+                $here = array_values(array_intersect($pending, $found));
+                // The list is only counted and bound as placeholders, so its keys are never read.
+                // @pest-mutate-ignore:UnwrapArrayValues
+                $unmatched = array_values(array_diff($pending, $found));
+
+                // Whatever this page did not serve from our own uploads, check
+                // against every other host it pulls uploads from. Precedence runs
+                // found, then offsite, then absent: the strongest evidence wins.
+                $offsite = [];
+
+                if ($unmatched !== []) {
+                    $offsite = array_intersect_key(self::extract_offsite_uploads($body), array_flip($unmatched));
+                }
+
+                if ($found !== []) {
+                    $refs = [];
+                    $label = __('Rendered page: ', 'uams-mra').get_the_title($parent_id);
+
+                    foreach ($found as $attachment_id) {
+                        // The value is stored in an integer column, so a numeric string is stored as the same integer.
+                        // @pest-mutate-ignore:RemoveIntegerCast
+                        $refs[] = [
+                            'attachment_id' => $attachment_id,
+                            'source_type' => 'render',
+                            'source_id' => (int) $parent_id,
+                            'source_label' => $label,
+                            'confidence' => 2,
+                        ];
+                    }
+
+                    UAMS_MRA_Store::add_refs($refs);
+                }
+
+                // The list is only counted and bound as placeholders, so its keys are never read.
+                // @pest-mutate-ignore:UnwrapArrayValues
+                $absent = array_values(array_diff($unmatched, array_keys($offsite)));
+
+                UAMS_MRA_Store::set_render_state($here, 'found', $url);
+                UAMS_MRA_Store::set_render_state($absent, 'absent', $url);
+
+                foreach (self::group_by_host($offsite) as $host => $ids) {
+                    UAMS_MRA_Store::set_render_state(
+                        $ids,
+                        'offsite',
+                        $url,
+                        /* translators: %s: hostname serving a file of the same name. */
+                        sprintf(__('Served from %s', 'uams-mra'), $host)
+                    );
+                }
+
+                // The count comes last. Until it is written the page's files still read as unexplained, so a retry
+                // after any failed write above takes the page again. The page was parsed whole, so a file that belongs
+                // to some other parent but is displayed here gets cleared too, for free.
+                UAMS_MRA_Store::recount_refs($found);
+
+                $stats['pages']++;
+                $stats['found'] += count($here);
+                $stats['absent'] += count($absent);
+                $stats['offsite'] += count($offsite);
             } catch (UAMS_MRA_Scan_Read_Exception $uAMSMRAScanReadException) {
                 // On the first page nothing is written yet, so the batch can be tried again as it was.
                 if ($index === 0) {
@@ -1341,98 +1439,19 @@ class UAMS_MRA_Scanner
 
                 break;
             }
-
-            $pending = $pending[$parent_id] ?? [];
-
-            if (empty($pending)) {
-                continue;
-            }
-
-            $url = get_permalink($parent_id);
-
-            if (! $url) {
-                UAMS_MRA_Store::set_render_state($pending, 'skipped');
-
-                continue;
-            }
-
-            $body = self::fetch_rendered($url, $token);
-            $stats['pages']++;
-
-            if ($body === null) {
-                UAMS_MRA_Store::set_render_state($pending, 'error', $url);
-                $stats['error'] += count($pending);
-
-                continue;
-            }
-
-            $found = UAMS_MRA_Index::resolve_paths(self::extract_paths($body));
-
-            if ($found !== []) {
-                $refs = [];
-                $label = __('Rendered page: ', 'uams-mra').get_the_title($parent_id);
-
-                foreach ($found as $attachment_id) {
-                    // The value is stored in an integer column, so a numeric string is stored as the same integer.
-                    // @pest-mutate-ignore:RemoveIntegerCast
-                    $refs[] = [
-                        'attachment_id' => $attachment_id,
-                        'source_type' => 'render',
-                        'source_id' => (int) $parent_id,
-                        'source_label' => $label,
-                        'confidence' => 2,
-                    ];
-                }
-
-                UAMS_MRA_Store::add_refs($refs);
-
-                // The page was parsed whole, so a file that belongs to some other
-                // parent but is displayed here gets cleared too, for free.
-                UAMS_MRA_Store::recount_refs($found);
-            }
-
-            // The list is only counted and bound as placeholders, so its keys are never read.
-            // @pest-mutate-ignore:UnwrapArrayValues
-            $here = array_values(array_intersect($pending, $found));
-            // The list is only counted and bound as placeholders, so its keys are never read.
-            // @pest-mutate-ignore:UnwrapArrayValues
-            $unmatched = array_values(array_diff($pending, $found));
-
-            // Whatever this page did not serve from our own uploads, check
-            // against every other host it pulls uploads from. Precedence runs
-            // found, then offsite, then absent: the strongest evidence wins.
-            $offsite = [];
-
-            if ($unmatched !== []) {
-                $offsite = array_intersect_key(self::extract_offsite_uploads($body), array_flip($unmatched));
-            }
-
-            // The list is only counted and bound as placeholders, so its keys are never read.
-            // @pest-mutate-ignore:UnwrapArrayValues
-            $absent = array_values(array_diff($unmatched, array_keys($offsite)));
-
-            UAMS_MRA_Store::set_render_state($here, 'found', $url);
-            UAMS_MRA_Store::set_render_state($absent, 'absent', $url);
-
-            foreach (self::group_by_host($offsite) as $host => $ids) {
-                UAMS_MRA_Store::set_render_state(
-                    $ids,
-                    'offsite',
-                    $url,
-                    /* translators: %s: hostname serving a file of the same name. */
-                    sprintf(__('Served from %s', 'uams-mra'), $host)
-                );
-            }
-
-            $stats['found'] += count($here);
-            $stats['absent'] += count($absent);
-            $stats['offsite'] += count($offsite);
         }
 
         $state['render_stats'] = $stats;
         $state['processed'] += count($batch);
 
         if (empty($state['render_queue'])) {
+            try {
+                UAMS_MRA_Store::recount_render_refs();
+            } catch (UAMS_MRA_Scan_Write_Exception) {
+                // The pages are written. The next step finds the queue empty and takes the recount again.
+                return $state;
+            }
+
             return self::advance($state);
         }
 
@@ -1572,6 +1591,12 @@ class UAMS_MRA_Scanner
             }
 
             [, $base_norm] = UAMS_MRA_Index::normalize($path);
+
+            // The path ends in an extension, so a reading that lost it was cut at a `#` or `?` that is part of the
+            // name. A query string after the extension leaves the extension in place.
+            if (! str_contains($base_norm, '.')) {
+                [, $base_norm] = UAMS_MRA_Index::normalize($path, true);
+            }
 
             // normalize() returns a non-empty name for any path this pattern can match, so the empty test is a guard that never fires.
             // @pest-mutate-ignore:EmptyStringToNotEmpty

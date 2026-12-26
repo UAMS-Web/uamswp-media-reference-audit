@@ -100,3 +100,13 @@ it("counts a URL on this site's home host as its own when uploads are served fro
 
     expect($found)->toBe([]);
 });
+
+it('reads a foreign name whole only when the URL reading loses its extension', function (string $linked, string $expected): void {
+    $found = UAMS_MRA_Scanner::extract_foreign_upload_urls('https://old.example.edu/wp-content/uploads/2020/01/'.$linked);
+
+    expect($found)->toHaveCount(1)
+        ->and($found[0]['base_norm'])->toBe($expected);
+})->with([
+    'an unescaped hash' => ['report#1.pdf', 'report*1.pdf'],
+    'a query string' => ['report.pdf?from=a.png', 'report.pdf'],
+]);

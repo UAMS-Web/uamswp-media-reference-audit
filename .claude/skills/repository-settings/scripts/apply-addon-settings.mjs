@@ -94,7 +94,7 @@ export const PLUGIN_MANIFEST_PROFILES = ['core', 'php', 'pest', 'wordpress-plugi
 /** Baseline rows a PATCH of the repository can set. */
 export const SETTINGS_ROWS = [
     'allow_squash_merge', 'allow_merge_commit', 'allow_rebase_merge', 'squash_merge_commit_title', 'squash_merge_commit_message',
-    'allow_auto_merge', 'allow_update_branch', 'web_commit_signoff_required', 'has_issues', 'has_projects', 'has_discussions',
+    'allow_auto_merge', 'delete_branch_on_merge', 'allow_update_branch', 'web_commit_signoff_required', 'has_issues', 'has_projects', 'has_discussions',
 ]
 
 /** Baseline rows a PUT can enable, in the order they are written: security updates need the alerts first. */
@@ -192,7 +192,7 @@ export function personalSteps(profile, visibility) {
         return [
             `add the repository to shared/manifest.json in UAMS-Web/uams-claude-skills (public: ${isPublic}, profiles core, patches), ${sync}`,
             'create the wiki\'s first page',
-            'tag the package\'s first release, which a consumer reads through a vcs entry (no Packagist)',
+            'tag the package\'s first release, and publish the package on Packagist, which is where a consumer reads it',
         ]
     }
     if (profile === 'plugin') {

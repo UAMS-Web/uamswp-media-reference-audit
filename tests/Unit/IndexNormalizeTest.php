@@ -57,6 +57,29 @@ it('drops a query string and a fragment before it looks at the name', function (
     expect($base_norm)->toBe('hero.jpg');
 });
 
+it('gives the same base name when its own result is passed back in', function (string $file, string $expected): void {
+    [, $base_norm] = UAMS_MRA_Index::normalize($file);
+
+    expect($base_norm)->toBe($expected)
+        ->and(UAMS_MRA_Index::normalize($base_norm)[1])->toBe($expected);
+})->with([
+    'an escaped question mark' => ['2025/11/a%3F.jpg', 'a*.jpg'],
+    'an escaped hash' => ['2025/11/a%23b.jpg', 'a*b.jpg'],
+    'an escape and a query string' => ['2025/11/a%3Fb.jpg?ver=3', 'a*b.jpg'],
+]);
+
+it('keeps a literal question mark or hash in a stored file name', function (string $file, string $expected): void {
+    expect(UAMS_MRA_Index::normalize($file, true)[1])->toBe($expected);
+})->with([
+    'a hash' => ['2025/11/report#1.pdf', 'report*1.pdf'],
+    'a question mark' => ['2025/11/why?.pdf', 'why*.pdf'],
+    'a size before the extension' => ['2025/11/a#1-300x200.jpg', 'a*1.jpg'],
+]);
+
+it('still strips a query string when the stored value is a full URL', function (): void {
+    expect(UAMS_MRA_Index::normalize('https://cdn.example.edu/2025/11/a.jpg?v=2', true)[1])->toBe('a.jpg');
+});
+
 it('returns two empty strings for an empty path', function (): void {
     expect(UAMS_MRA_Index::normalize(''))->toBe(['', '']);
 });

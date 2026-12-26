@@ -167,6 +167,7 @@ class UAMS_MRA_Repoint
             'resized' => __('The library holds this image, but not at the same byte size. Look before including these.', 'uams-mra'),
             'differs' => __('Same filename, different file. Someone has to decide which one is wanted.', 'uams-mra'),
             'ambiguous' => __('More than one local attachment shares this filename, so there is no single right target.', 'uams-mra'),
+            'missing' => __('The library lists this file, but it is not on the server. Nothing is changed.', 'uams-mra'),
             'nolocal' => __('Nothing in this library has this filename. Pull it over below.', 'uams-mra'),
             'unreachable' => __('The other host did not return the file, so the two could not be compared.', 'uams-mra'),
             'sideloaded' => __('Pulled into this library from the other host. Ready to repoint.', 'uams-mra'),
@@ -250,13 +251,34 @@ class UAMS_MRA_Repoint
         $t = UAMS_MRA_Store::offsite_table();
 
         // A previous plan is cleared rather than resumed. Content moves, and a
-        // verdict from before the last scan is not evidence about now.
+        // verdict from before the last scan is not evidence about now. A file
+        // pulled over is the exception while its attachment exists: the index
+        // does not learn of it until the next scan, so comparing it again would
+        // call it missing and offer to pull a second copy.
         /** @var string $statement */
-        $statement = $wpdb->prepare("UPDATE %i SET verdict = '', local_id = 0, remote_bytes = 0, local_bytes = 0, target_url = '', checked_at = '0000-00-00 00:00:00' WHERE applied = 0", $t);
+        $statement = $wpdb->prepare("UPDATE %i o LEFT JOIN %i p ON p.ID = o.local_id AND p.post_type = 'attachment' SET o.verdict = '', o.local_id = 0, o.remote_bytes = 0, o.local_bytes = 0, o.target_url = '', o.checked_at = '0000-00-00 00:00:00' WHERE o.applied = 0 AND (o.verdict <> 'sideloaded' OR p.ID IS NULL)", $t, $wpdb->posts);
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- the statement was built by `prepare()` above.
         $wpdb->query($statement);
 
-        $total = (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(DISTINCT url_hash) FROM %i WHERE applied = 0', $t));
+        // A kept row still has to have its file: one removed from the server since the pull is not one to repoint to.
+        /** @var list<object{local_id: string, target_url: string}> $pulled */
+        $pulled = $wpdb->get_results($wpdb->prepare("SELECT DISTINCT local_id, target_url FROM %i WHERE verdict = 'sideloaded' AND applied = 0", $t));
+
+        foreach ($pulled as $row) {
+            $file = get_attached_file((int) $row->local_id);
+            $path = (string) wp_parse_url($row->target_url, PHP_URL_PATH);
+
+            if ($file && is_file(dirname($file).'/'.wp_basename($path))) {
+                continue;
+            }
+
+            /** @var string $statement */
+            $statement = $wpdb->prepare("UPDATE %i SET verdict = 'missing', target_url = '' WHERE verdict = 'sideloaded' AND applied = 0 AND target_url = %s", $t, $row->target_url);
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- the statement was built by `prepare()` above.
+            $wpdb->query($statement);
+        }
+
+        $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(DISTINCT url_hash) FROM %i WHERE verdict = '' AND applied = 0", $t));
 
         $job = [
             'phase' => 'plan',
@@ -487,7 +509,16 @@ class UAMS_MRA_Repoint
             'target_url' => '',
         ];
 
-        $candidates = UAMS_MRA_Index::resolve_paths([$base_norm]);
+        // The index is as old as the last scan. An attachment deleted since has no URL, and is not a candidate.
+        $candidates = [];
+
+        foreach (UAMS_MRA_Index::resolve_paths([$base_norm]) as $id) {
+            $found = wp_get_attachment_url($id);
+
+            if ($found) {
+                $candidates[$id] = $found;
+            }
+        }
 
         if ($candidates === []) {
             return $out;
@@ -499,8 +530,20 @@ class UAMS_MRA_Repoint
             return $out;
         }
 
-        $local_id = (int) $candidates[0];
+        $local_id = key($candidates);
+        $local_url = $candidates[$local_id];
         $out['local_id'] = $local_id;
+        $sized = self::parse_size($url);
+        $match = $sized ? self::local_size_file($local_id, $sized[0], $sized[1]) : null;
+        $file = get_attached_file($local_id);
+
+        // A size that matched was read from the server. Without one the target is the original, which has to be there.
+        if (! $match && (! $file || ! is_file($file))) {
+            $out['verdict'] = 'missing';
+
+            return $out;
+        }
+
         $remote = self::remote_size($url);
 
         if ($remote === null) {
@@ -511,11 +554,7 @@ class UAMS_MRA_Repoint
 
         $out['remote_bytes'] = $remote;
 
-        $sized = self::parse_size($url);
-
         if ($sized) {
-            $match = self::local_size_file($local_id, $sized[0], $sized[1]);
-
             if ($match) {
                 $out['local_bytes'] = $match['bytes'];
                 $out['target_url'] = $match['url'];
@@ -528,14 +567,14 @@ class UAMS_MRA_Repoint
             // only honest target, and it is a different file from what the page
             // serves today, so this never counts as identical.
             $out['local_bytes'] = self::local_original_size($local_id);
-            $out['target_url'] = (string) wp_get_attachment_url($local_id);
+            $out['target_url'] = $local_url;
             $out['verdict'] = 'resized';
 
             return $out;
         }
 
         $out['local_bytes'] = self::local_original_size($local_id);
-        $out['target_url'] = (string) wp_get_attachment_url($local_id);
+        $out['target_url'] = $local_url;
         $out['verdict'] = ($out['local_bytes'] === $remote) ? 'identical' : 'differs';
 
         return $out;
@@ -1237,7 +1276,7 @@ class UAMS_MRA_Repoint
         $in = "'".$verdict_list."'";
 
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the IN list holds integers cast with `intval()` or a fixed set of verdict names escaped with `esc_sql()`.
-        /** @var list<object{offsite_id: string, url: string, target_url: string, source_type: string, source_pk: string, source_key: string, source_id: string, verdict: string}> $rows */
+        /** @var list<object{offsite_id: string, url: string, target_url: string, source_type: string, source_pk: string, source_key: string, source_id: string, local_id: string, verdict: string}> $rows */
         $rows = $wpdb->get_results(
             $wpdb->prepare(
                 "SELECT * FROM %i
@@ -1290,7 +1329,7 @@ class UAMS_MRA_Repoint
      * longer in it, the content changed after the scan and this row is left
      * alone rather than being written from a stale plan.
      *
-     * @param  object{url: string, target_url: string, source_type: string, source_pk: string, source_key: string, source_id: string}  $row  Offsite row.
+     * @param  object{url: string, target_url: string, source_type: string, source_pk: string, source_key: string, source_id: string, local_id: string}  $row  Offsite row.
      * @return array{status: string, applied: int} {status, applied}
      */
     protected static function rewrite_row($row): array
@@ -1327,6 +1366,14 @@ class UAMS_MRA_Repoint
             return [
                 'status' => 'skipped',
                 'applied' => 2,
+            ];
+        }
+
+        // Deleted since it was compared: rewriting would point the page at nothing.
+        if (! wp_get_attachment_url((int) $row->local_id)) {
+            return [
+                'status' => 'failed',
+                'applied' => 3,
             ];
         }
 

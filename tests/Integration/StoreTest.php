@@ -9,7 +9,7 @@
  *
  * Mutants this suite cannot kill, each equivalent: an empty prefix override stored as
  * an empty string rather than null (prefix() reads either as "none"); the three
- * chunk sizes (500 rows, 200 IDs twice), which are packet limits whose only effect
+ * chunk sizes (500 rows, and 200 IDs for render states), which are packet limits whose only effect
  * is how many statements run; and the host not being cut to 191 characters in PHP
  * (INSERT IGNORE cuts it to the same 191 in the column).
  *
@@ -88,11 +88,11 @@ final class StoreTest extends IntegrationTestCase
     /**
      * Run a check against real tables instead of the temporary ones the test case makes.
      *
-     * The test case turns CREATE and DROP TABLE into their temporary forms. Two things
-     * need the real ones: SHOW TABLES does not list a temporary table, which the
-     * stale-key check reads, and MySQL cannot reopen a temporary table inside one
-     * statement, which the recount does (it reads the references table twice). The real
-     * tables are dropped afterward and the temporary ones put back.
+     * The test case turns CREATE and DROP TABLE into their temporary forms. The
+     * stale-key check needs the real ones, because SHOW TABLES does not list a
+     * temporary table. The recount tests use them too, so their counts are read from
+     * tables like a site's. The real tables are dropped afterward and the temporary
+     * ones put back.
      */
     private function withRealTables(callable $check): void
     {
@@ -503,7 +503,7 @@ final class StoreTest extends IntegrationTestCase
         });
     }
 
-    public function test_recounting_more_than_one_chunk_reaches_every_file(): void
+    public function test_recounting_many_files_reaches_every_one_in_a_single_statement(): void
     {
         $this->withRealTables(function (): void {
             global $wpdb;
@@ -513,8 +513,18 @@ final class StoreTest extends IntegrationTestCase
 
             $wpdb->query("INSERT INTO {$table} (attachment_id, ref_count) VALUES ".implode(',', array_map(static fn (int $id): string => "({$id}, 9)", $ids)));
 
-            UAMS_MRA_Store::recount_refs($ids);
+            $updates = 0;
+            $count = static function (string $query) use (&$updates): string {
+                $updates += str_contains($query, 'r.ref_count = COALESCE') ? 1 : 0;
 
+                return $query;
+            };
+            add_filter('query', $count);
+            UAMS_MRA_Store::recount_refs($ids);
+            remove_filter('query', $count);
+
+            // A second statement could fail after the first had been written.
+            $this->assertSame(1, $updates);
             $this->assertSame(0, $this->rowCount($table, 'ref_count <> 0'));
         });
     }
@@ -729,8 +739,11 @@ final class StoreTest extends IntegrationTestCase
             $this->offsite('https://cdn.example.net/b.jpg', ['base_norm' => 'b.jpg', 'host' => 'cdn.example.net', 'source_id' => 3]),
         ]);
 
-        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => 10, 'base_norm' => 'a.jpg']);
-        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => 11, 'base_norm' => 'a.jpg']);
+        $deleted = self::factory()->attachment->create();
+        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => $deleted, 'base_norm' => 'b.jpg']);
+        wp_delete_attachment($deleted, true);
+        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => self::factory()->attachment->create(), 'base_norm' => 'a.jpg']);
+        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => self::factory()->attachment->create(), 'base_norm' => 'a.jpg']);
 
         $this->assertSame(['hits' => 3, 'files' => 2, 'hosts' => 2, 'with_local' => 1], UAMS_MRA_Store::offsite_summary());
     }
@@ -764,15 +777,20 @@ final class StoreTest extends IntegrationTestCase
             $this->offsite('https://cdn.example.net/c.jpg', ['base_norm' => 'c.jpg', 'host' => 'cdn.example.net', 'source_id' => 4]),
         ]);
 
-        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => 12, 'base_norm' => 'a.jpg']);
-        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => 10, 'base_norm' => 'a.jpg']);
+        $first = self::factory()->attachment->create();
+        $second = self::factory()->attachment->create();
+        $deleted = self::factory()->attachment->create();
+        wp_delete_attachment($deleted, true);
+        foreach ([$second, $first, $deleted] as $id) {
+            $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => $id, 'base_norm' => 'a.jpg']);
+        }
 
         $files = self::offsiteFiles();
 
         $this->assertSame(['https://old.example.edu/a.jpg', 'https://cdn.example.net/c.jpg', 'https://old.example.edu/b.jpg'], array_column($files, 'url'));
         $this->assertSame('2', $files[0]['hits']);
         $this->assertSame('content, meta', $files[0]['source_types']);
-        $this->assertSame('10,12', $files[0]['local_ids']);
+        $this->assertSame($first.','.$second, $files[0]['local_ids']);
         $this->assertSame(md5('https://old.example.edu/a.jpg'), $files[0]['url_hash']);
         $this->assertNull($files[1]['local_ids']);
     }

@@ -15,3 +15,6 @@
 /.phpstan/
 /tests/Integration/vendor/
 .phpunit.result.cache
+
+# Ephemeral worktrees (the worktrees rule).
+/.claude/worktrees/

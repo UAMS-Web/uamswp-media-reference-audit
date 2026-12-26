@@ -7,7 +7,7 @@ description: >-
   `composer.json` for an application; a root-only `patches.json` for a package another repository
   installs, so dev patches never leak into the consumer), the mirrored-patch case where the chain
   lives in another repository, the shared patch package that replaces copies once two
-  repositories carry the same patch (the `vcs` entry it is read through,
+  repositories carry the same patch (read from Packagist with no `repositories` entry,
   `require` for a patch to production code and `require-dev` plus a root registration for a
   patch to a development tool or in a package,
   migration, `patches.lock.json`), the `afk` mode of each ticket, the removal procedure in its
@@ -102,10 +102,11 @@ and 2 when it could not answer (a control failed, or a file is not JSON). The sh
 as the `patches-registered` job whenever `composer.lock` locks a `uams-web/patches-*` package, with
 no `local-ci.json` entry; `"registeredPatches": false` in `local-ci.json` turns that off
 (UAMS-Web/uams-claude-skills#768, UAMS-Web/uams-claude-skills#770). In Actions, the
-`synced-checks.yml` workflow the sync writes into a `statamic-package` repository runs it on every
-pull request (UAMS-Web/uams-claude-skills#1060). The shared reusable chain also runs it, as a step of
-its `synced-files` job, for a caller whose pin carries that step (UAMS-Web/uams-claude-skills#1064).
-A repository with none of the three runs it only where it carries a step of its own.
+shared reusable chain runs it, as a step of its `synced-files` job, for a caller whose pin carries that
+step (UAMS-Web/uams-claude-skills#1064). The `synced-checks.yml` workflow that once ran it separately
+(UAMS-Web/uams-claude-skills#1060) is retired, and the sync deletes an unedited copy from each target
+(UAMS-Web/uams-claude-skills#1253). A repository with neither the local runner nor the chain runs it only
+where it carries a step of its own.
 
 ---
 
@@ -181,12 +182,13 @@ releasing it are the operator's acts. A new package repository starts from
 *Starting a patches repository* in the `patches-repository-lifecycle` skill, which the
 `uams-web/patches-*` repositories carry.
 
-**A package is read from its GitHub repository through a `vcs` entry, not from Packagist**
-(decided 2026-11-11, `UAMS-Web/uams-claude-skills#696`). The `vcs` driver resolves a package's
-versions from the repository's tags, so a release is a pushed tag and nothing is registered
-anywhere. The packages are public repositories, so the driver reads them without credentials. A
-private package repository would need GitHub authentication on every machine and CI runner that
-installs it, and this skill does not describe one.
+**A package is read from Packagist, with no `repositories` entry in the consumer**
+(`UAMS-Web/uams-claude-skills#1259`, replacing the `vcs` entry decided on 2026-11-11 in
+`UAMS-Web/uams-claude-skills#696`). The public `uams-web/patches-*` packages are published on
+Packagist, so Composer finds them the way it finds every other package. The packages are public
+repositories and the Packagist listing needs no credential. A private package repository would
+need GitHub authentication on every machine and CI runner that installs it, and this skill does
+not describe one.
 
 #### The package
 
@@ -234,28 +236,39 @@ no `Patching` line. As the control, a plain `composer install` of the same check
 and the hook printed `Patches: all 17 checked patch(es) are applied in vendor/.` Windows is not yet
 measured.
 
-**Either form needs the `vcs` entry in the consumer's root `composer.json`**, an application's and
-a package's alike, because the package is not on Packagist. Composer reads `repositories` only from
-the root project, so an entry in a dependency's `composer.json` is ignored, and a package
-consumer's own consumers do not inherit its entry. They need none: the patch package sits in that
-package's `require-dev` and never reaches them. Add the entry with
-`composer config repositories.patches-<package> vcs https://github.com/UAMS-Web/patches-<package>.git`,
-which (Composer 2.11.1) writes:
+**Either form needs no `repositories` entry in the consumer's root `composer.json`**, an
+application's and a package's alike, because the packages are on Packagist. A consumer written
+before `UAMS-Web/uams-claude-skills#1259` carries one `vcs` entry per patch package, each with
+`"no-api": true`; those entries are removed, one pull request per repository. Leave a `vcs` entry
+out when adding a patch package: a `vcs` repository on GitHub is read through `api.github.com`
+(one request per tag, branch and commit it meets) unless `no-api` is set, and a CI job that
+resolves spends the run's `GITHUB_TOKEN` budget on them.
 
-```json
-{
-    "repositories": [
-        {
-            "name": "patches-pest-plugin-mutate",
-            "type": "vcs",
-            "url": "https://github.com/UAMS-Web/patches-pest-plugin-mutate.git"
-        }
-    ]
-}
-```
+**A resolve without the entries makes no `api.github.com` request**, the same count as the
+`no-api` form. Measured on `UAMS-Web/aether-people` at `e9034b3` (`UAMS-Web/uams-claude-skills#1259`),
+Composer 2.11.2 on PHP 8.4.27 under Windows 11, cold Composer home and cache, with the three
+`patches-*` `vcs` entries deleted from `composer.json`, by counting the `Downloading https://api.github.com`
+lines of `composer update statamic/cms --prefer-lowest --with-all-dependencies --no-security-blocking --no-interaction --no-progress --no-install --no-scripts --no-plugins --no-autoloader -vvv`:
 
-Where `repositories` is already present,
-add the entry beside the others.
+| Run | `api.github.com` requests | Other requests |
+| --- | --- | --- |
+| `vcs` entries removed | 0 | 249, all to `repo.packagist.org` |
+| `vcs` entries present with `no-api` | 0 | 249 to `repo.packagist.org`, 3 `git clone` |
+| `vcs` entries present without `no-api` (`UAMS-Web/uams-claude-skills#1242`, `f00c45c`) | 305 | not recorded |
+
+Both zero rows resolved the same patch packages (`patches-pest-plugin-mutate` v1.6.4,
+`patches-statamic-cms` v1.5.0, `patches-orchestra-testbench-core` v1.3.0). The counter was shown
+able to see the requests it counts: `composer install` of the resulting lock, cold archive cache,
+counts 198 `Downloading https://api.github.com/repos/.../zipball/...` lines by the same
+expression. Those 198 are archive downloads of locked packages, 3 of them the `patches-*`
+packages, and they are the same in both configurations because the lock's `dist` URLs for the
+`patches-*` packages are `api.github.com` zipball URLs either way. They are not the 305
+metadata requests the `vcs` driver made. Whether an archive download spends the runner's
+`GITHUB_TOKEN` budget was not measured. On the personal token used for these runs,
+`X-Ratelimit-Used` read 579 before the cold resolve and 596 after the cold install that followed
+it, a rise of 17 that includes the session's other requests, so those 198 downloads did not
+register as 198 `core` requests there. The runner itself was not measured, and neither was the
+wall time of a resolve on one.
 
 The cost of the package form is a list kept in step: when a release adds or retires a patch, a
 package consumer edits its `patches.json` entries in the change that adopts the release, keeping
@@ -269,9 +282,9 @@ steps that follow are the first adoption, and the manual form of what that scrip
 
 1. **Take out the copies the package now ships**: their entries in `extra.patches` or
    `patches.json`, and their files under `patches/`. A patch only this repository carries stays.
-2. **Add the `vcs` entry before the require** (*How a consumer requires it*), or Composer looks for
-   the package on Packagist:
-   `composer config repositories.patches-pest-plugin-mutate vcs https://github.com/UAMS-Web/patches-pest-plugin-mutate.git`.
+2. **Add no `repositories` entry** (*How a consumer requires it*): Composer finds the package on
+   Packagist. A consumer that still carries a `vcs` entry for it from before
+   `UAMS-Web/uams-claude-skills#1259` removes the entry in the same change.
 3. **Require the package with plugins off**, so the first resolution cannot run before the files
    exist: `composer require --no-plugins uams-web/patches-pest-plugin-mutate:^1.0` for a patch to
    production code in an application, with `--dev` added in a package or for a patch to a
@@ -338,7 +351,7 @@ exited 0 with the check clean at 18 declared patches; the changed `patches.lock.
 cold, and the previous one failed the same cold install. Without `--no-scripts` the same run
 failed at the install hook. macOS and Linux are not yet measured.
 
-**Steps 2, 3 and 5 were run in this order on one real package consumer**, 2026-11-11 on macOS 27.3,
+**Steps 2, 3 and 5 were run in this order on one real package consumer** (through a `vcs` entry, the form this skill used before `UAMS-Web/uams-claude-skills#1259`, so the table's step 2 and its `from vcs repo` line describe that form, not the current one), 2026-11-11 on macOS 27.3,
 PHP 8.4.27, Composer 2.11.1, `cweagans/composer-patches` 2.0.0, against
 `uams-web/patches-pest-plugin-mutate` v1.0.0. The consumer was a scratch clone of
 `UAMS-Web/aether-wordpress-importer-cleanup` at `436ca68`, with the package taken out of
@@ -361,7 +374,7 @@ installs in the table did. The control for a resolution is recorded on
 `UAMS-Web/aether-wordpress-importer-cleanup#71`, which adds the same entry: `composer install -vvv`
 with `composer.lock` removed prints the line 2 times on its branch, and 0 times from `main`, which
 has no entry and resolves from Packagist.
-The application form, and a cold patch cache through the `vcs` entry, are not yet measured. Where
+The application form, and a cold patch cache through the `vcs` entry, were not measured, and the Packagist form is measured for the resolve only (*How a consumer requires it*), not for patch application. Where
 `require` misbehaves, the fallback is the measurement's original bootstrap, scoped to the package
 (`composer update uams-web/patches-<package> --no-plugins`).
 
@@ -562,7 +575,7 @@ The mutation run needs a coverage driver.
   remove". The run then validates the **previous** patch set and reports green. Measured on
   2026-11-19 (UAMS-Web/uams-claude-skills#850, macOS, Composer 2.11.1): a `UAMSWP-Find-a-Doc`
   working copy installed at the parent of `052f5215` (UAMS-Web/UAMSWP-Find-a-Doc#1389, which locked
-  `uams-web/patches-patchwork` v1.0.0 and `uams-web/patches-pest-plugin-mutate` v1.4.0 against
+  `uams-web/patches-patchwork` v1.0.0 (since renamed `uams-web/patches-antecedent-patchwork`) and `uams-web/patches-pest-plugin-mutate` v1.4.0 against
   unchanged `antecedent/patchwork` 2.2.4 and `pestphp/pest-plugin-mutate` v5.0.2) and then fast-forwarded and
   installed held none of the 15 locked patches, where a `composer install` from a deleted
   `vendor/` at the same commit held all 15.

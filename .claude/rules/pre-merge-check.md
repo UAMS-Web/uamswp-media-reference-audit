@@ -58,13 +58,13 @@ Each name must come from one job only. **`CI`'s `needs:` tracks the jobs; the ru
 
 Inside shared organization rulesets, **never add the checks to a shared one** (it blocks merges wherever those jobs are missing): add a ruleset with only `required_status_checks`, a repository one or an organization one whose `conditions.repository_id.repository_ids` is this repository alone. Organization rulesets need `admin:org` (without it, `404` reads like a missing ruleset); the operator runs `gh auth refresh -h github.com -s admin:org`.
 
-**4. Verify from the rules, not the call**: `rules/branches/main` lists `required_status_checks`, a green pull request reads `clean`, and **one with a required check red or missing reads `blocked`**; until that is seen, enforcement is unknown.
+**4. Verify from the rules, not the call**: `rules/branches/main` lists `required_status_checks`, a green pull request reads `clean`, and **one with a required check red or missing reads `blocked`**; until that is seen, enforcement is unknown. Record what was seen on the ticket or pull request that applied the checks: the pull request, its head, the check that was red or missing, and the `blocked` reading, so a later reader can tell enforcement was observed rather than assumed. When a change alters a check, also show that a missing script or a failed inner job still reaches the required result: a local failure alone cannot show that GitHub blocks the merge.
 
 ## The check
 
 Work these in order, not starting at the gate: cheap early steps can void later ones.
 
-1. **State.** `mergeable_state` clean, **not a draft** (the author's switch: read `draft` from the API, and read it back after `gh pr ready`, as `PATCH` ignores it; an announcement elsewhere is not the flip, and a draft is never a merge candidate). **Read the full head SHA, never pad a short one**: `gh api repos/{o}/{r}/pulls/{n} --jq '.head.sha'` must equal `git rev-parse HEAD`, or stop. A `409` guards nothing.
+1. **State.** `mergeable_state` clean, **not a draft** (the author's switch: read `draft` from the API, and read it back after `gh pr ready`, as `PATCH` ignores it; an announcement elsewhere is not the flip, and a draft is never a merge candidate). **Read the full head SHA, never pad a short one**: `gh api repos/{o}/{r}/pulls/{n} --jq '.head.sha'` must equal `git rev-parse HEAD`, or stop. A `409` guards nothing. **On a head Dependabot pushed, a `neutral` `CodeQL` check is expected and is not a red**: default setup does not analyze it, and the default branch does after the merge ([`repository-settings`](../skills/repository-settings/SKILL.md), *CodeQL in a sync target*). Nothing else that is `neutral` or skipped passes.
 
 2. **Base freshness.** `git rev-list --count origin/<branch>..origin/main`: non-zero, sync per [`sync-pr-branch`](sync-pr-branch.md) and re-run; zero, say so.
 
