@@ -18,14 +18,20 @@ class UAMS_MRA_Index
      * are stacked. Backslashes are read as separators on every platform.
      *
      * @param  scalar|null  $file  Relative or absolute path or URL fragment; any other value is cast to a string.
+     * @param  bool  $is_file_name  Whether the value names a stored file, where `?` and `#` are part of the name.
+     *                              A full URL is still read as a URL.
      * @return array{string, string} {path_norm, base_norm}
      */
-    public static function normalize($file): array
+    public static function normalize($file, bool $is_file_name = false): array
     {
         $file = (string) $file;
-        // preg_replace() returns null only on a regex engine failure, and rawurldecode() reads null as the empty string, so the cast changes nothing.
-        // @pest-mutate-ignore:RemoveStringCast
-        $file = (string) preg_replace('#[?\#].*$#', '', $file);
+        // In a URL, `?` and `#` start a query string and a fragment. Some sites store a full URL as the file.
+        if (! $is_file_name || str_contains($file, '://')) {
+            // preg_replace() returns null only on a regex engine failure, and rawurldecode() reads null as the empty string, so the cast changes nothing.
+            // @pest-mutate-ignore:RemoveStringCast
+            $file = (string) preg_replace('#[?\#].*$#', '', $file);
+        }
+
         // A decoded Latin-1 escape such as `%E9` is not UTF-8, and `$wpdb` refuses a whole query that carries it.
         // PHP 8.3's `mb_substr()` replaces such a byte and 8.2's keeps it, so it is replaced here for both. Not with
         // the default `?`: a second pass over the result would cut the name there as a query string.
@@ -177,7 +183,7 @@ class UAMS_MRA_Index
                 $file = $stored_file;
             }
 
-            [$path_norm, $base_norm] = self::normalize($file);
+            [$path_norm, $base_norm] = self::normalize($file, true);
 
             $values[] = '(%d,%s,%s)';
             $args[] = (int) $row->ID;
@@ -253,9 +259,14 @@ class UAMS_MRA_Index
         $bases = [];
 
         foreach ($candidates as $candidate) {
-            [, $base_norm] = self::normalize($candidate);
-            if ($base_norm !== '') {
-                $bases[$base_norm] = $base_norm;
+            // Both readings: the URL's, and the whole text as a file name, for a link that writes a name's `#` or `?`
+            // without escaping it. An extra match only marks one more file as used.
+            foreach ([false, true] as $is_file_name) {
+                [, $base_norm] = self::normalize($candidate, $is_file_name);
+
+                if ($base_norm !== '') {
+                    $bases[$base_norm] = $base_norm;
+                }
             }
         }
 
