@@ -318,7 +318,7 @@ final class IndexReadFailureTest extends IntegrationTestCase
     {
         return [
             'a reference' => ['add_refs', 'INSERT IGNORE INTO', 'refs_table', ['a.jpg']],
-            'a count' => ['recount_refs', 'r.ref_count = (', 'results_table', ['a.jpg']],
+            'a count' => ['recount_refs', 'r.ref_count = COALESCE', 'results_table', ['a.jpg']],
             'the result of a file the page shows' => ['set_render_state', 'SET render_state', 'results_table', ['a.jpg']],
             'the result of a file the page does not show' => ['set_render_state', 'SET render_state', 'results_table', []],
         ];
@@ -421,7 +421,7 @@ final class IndexReadFailureTest extends IntegrationTestCase
         });
         $this->setRenderState([$parent]);
         $filter = static function (string $query) use (&$counts, $results): string {
-            if (! str_contains($query, 'r.ref_count = (') || ++$counts !== 1) {
+            if (! str_contains($query, 'r.ref_count = COALESCE') || ++$counts !== 1) {
                 return $query;
             }
 
@@ -446,7 +446,7 @@ final class IndexReadFailureTest extends IntegrationTestCase
         $fetched = $this->servePages([$parent => ['a.jpg']]);
         $this->setRenderState([$parent]);
         $results = UAMS_MRA_Store::results_table();
-        $filter = static fn (string $query): string => str_contains($query, "WHERE source_type = 'render'")
+        $filter = static fn (string $query): string => str_contains($query, "source_type = 'render' )")
             ? str_replace($results, 'mra_missing_table', $query)
             : $query;
 

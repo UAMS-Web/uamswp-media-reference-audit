@@ -88,11 +88,11 @@ final class StoreTest extends IntegrationTestCase
     /**
      * Run a check against real tables instead of the temporary ones the test case makes.
      *
-     * The test case turns CREATE and DROP TABLE into their temporary forms. Two things
-     * need the real ones: SHOW TABLES does not list a temporary table, which the
-     * stale-key check reads, and MySQL cannot reopen a temporary table inside one
-     * statement, which the recount does (it reads the references table twice). The real
-     * tables are dropped afterward and the temporary ones put back.
+     * The test case turns CREATE and DROP TABLE into their temporary forms. The
+     * stale-key check needs the real ones, because SHOW TABLES does not list a
+     * temporary table. The recount tests use them too, so their counts are read from
+     * tables like a site's. The real tables are dropped afterward and the temporary
+     * ones put back.
      */
     private function withRealTables(callable $check): void
     {
@@ -515,7 +515,7 @@ final class StoreTest extends IntegrationTestCase
 
             $updates = 0;
             $count = static function (string $query) use (&$updates): string {
-                $updates += str_contains($query, 'r.ref_count = (') ? 1 : 0;
+                $updates += str_contains($query, 'r.ref_count = COALESCE') ? 1 : 0;
 
                 return $query;
             };

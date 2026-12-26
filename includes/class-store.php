@@ -355,13 +355,16 @@ class UAMS_MRA_Store
         // the render step skips a page once its own files are counted, so the rest would stay at no references.
         /** @var literal-string $placeholders */
         $placeholders = implode(',', array_fill(0, count($ids), '%d'));
-        $sql = "UPDATE %i r SET
-			r.ref_count = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id ),
-			r.ref_count_strict = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id AND f.confidence >= 2 )
+        // The references are read once: MySQL cannot open a temporary table twice in one statement.
+        $sql = "UPDATE %i r LEFT JOIN (
+				SELECT attachment_id, COUNT(*) AS total, SUM( confidence >= 2 ) AS strict_total
+				FROM %i WHERE attachment_id IN ({$placeholders}) GROUP BY attachment_id
+			) f ON f.attachment_id = r.attachment_id
+			SET r.ref_count = COALESCE( f.total, 0 ), r.ref_count_strict = COALESCE( f.strict_total, 0 )
 			WHERE r.attachment_id IN ({$placeholders})";
         // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound ID, and the table names and every ID are bound through `prepare()`.
         /** @var string $statement */
-        $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table(), self::refs_table(), ...$ids);
+        $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table(), ...$ids, ...$ids);
         self::write($statement, self::results_table());
         // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
     }
@@ -378,13 +381,14 @@ class UAMS_MRA_Store
     {
         global $wpdb;
         /** @var wpdb $wpdb */
-        $sql = "UPDATE %i r SET
-			r.ref_count = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id ),
-			r.ref_count_strict = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id AND f.confidence >= 2 )
-			WHERE r.attachment_id IN ( SELECT attachment_id FROM %i WHERE source_type = 'render' )";
-        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds fixed text, and every table name is bound through `prepare()`.
+        $sql = "UPDATE %i r INNER JOIN (
+				SELECT attachment_id, COUNT(*) AS total, SUM( confidence >= 2 ) AS strict_total
+				FROM %i GROUP BY attachment_id HAVING SUM( source_type = 'render' ) > 0
+			) f ON f.attachment_id = r.attachment_id
+			SET r.ref_count = f.total, r.ref_count_strict = f.strict_total";
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds fixed text, and both table names are bound through `prepare()`.
         /** @var string $statement */
-        $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table(), self::refs_table(), self::refs_table());
+        $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table());
         self::write($statement, self::results_table());
         // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
     }
