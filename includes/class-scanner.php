@@ -1040,11 +1040,13 @@ class UAMS_MRA_Scanner
         }
 
         $parent_statuses = [];
-        // A zero or numeric string in the IN list matches nothing extra, so the list reaches the same parents.
-        // @pest-mutate-ignore:UnwrapArrayMap
-        // @pest-mutate-ignore:UnwrapArrayFilter
         /** @var list<string> $parent_values */
         $parent_values = wp_list_pluck($rows, 'post_parent');
+        // A zero or numeric string in the IN list matches nothing extra, so the list reaches the same parents.
+        // owner: @joshdaugherty, review: 2027-01-26
+        // @pest-mutate-ignore:UnwrapArrayMap
+        // owner: @joshdaugherty, review: 2027-01-26
+        // @pest-mutate-ignore:UnwrapArrayFilter
         $parents = array_filter(array_map(intval(...), $parent_values));
         if ($parents !== []) {
             // A repeated ID in the IN list matches the same row, and the list keys are never read.
