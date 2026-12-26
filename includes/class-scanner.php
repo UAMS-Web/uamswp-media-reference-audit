@@ -1592,6 +1592,12 @@ class UAMS_MRA_Scanner
 
             [, $base_norm] = UAMS_MRA_Index::normalize($path);
 
+            // The path ends in an extension, so a reading that lost it was cut at a `#` or `?` that is part of the
+            // name. A query string after the extension leaves the extension in place.
+            if (! str_contains($base_norm, '.')) {
+                [, $base_norm] = UAMS_MRA_Index::normalize($path, true);
+            }
+
             // normalize() returns a non-empty name for any path this pattern can match, so the empty test is a guard that never fires.
             // @pest-mutate-ignore:EmptyStringToNotEmpty
             if ($base_norm === '') {

@@ -344,6 +344,32 @@ final class IndexReadFailureTest extends IntegrationTestCase
     }
 
     /**
+     * @return array<string, array{string, string}> The stored name and the name in the other host's link.
+     */
+    public static function foreignLinks(): array
+    {
+        return [
+            'an unescaped hash' => ['report#1.pdf', 'report#1.pdf'],
+            'an escaped hash' => ['report#1.pdf', 'report%231.pdf'],
+            'a query string' => ['report.pdf', 'report.pdf?from=a.png'],
+        ];
+    }
+
+    /**
+     * @dataProvider foreignLinks
+     */
+    public function test_a_file_served_by_another_host_is_matched_by_its_name(string $stored, string $linked): void
+    {
+        [$parent, $files] = $this->renderParent([$stored]);
+        $this->servePages([$parent => []], 'https://old.example.edu/wp-content/uploads/sites/2/2020/01/'.$linked);
+        $this->setRenderState([$parent]);
+
+        UAMS_MRA_Scanner::step();
+
+        $this->assertSame('offsite', $this->renderResult($files[0]));
+    }
+
+    /**
      * @return array<string, array{string, string, string, list<string>}> The store method, part of its write, the table it writes, and the files the page shows.
      */
     public static function storeWrites(): array
