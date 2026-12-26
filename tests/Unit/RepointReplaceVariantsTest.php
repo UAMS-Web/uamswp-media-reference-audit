@@ -51,6 +51,7 @@ function wp_like_maybe_unserialize(mixed $value): mixed
 beforeEach(function (): void {
     when('is_serialized')->alias(wp_like_is_serialized(...));
     when('maybe_unserialize')->alias(wp_like_maybe_unserialize(...));
+    when('wp_get_attachment_url')->justReturn(NEW_URL);
 });
 
 it('rewrites every stored form of the URL to the target as given', function (string $stored): void {
@@ -199,7 +200,7 @@ it('passes slashed text to wp_update_post so block JSON keeps its backslashes', 
         return 5;
     });
 
-    $result = rewrite_row(['url' => OLD_URL, 'target_url' => NEW_URL, 'source_type' => 'content', 'source_pk' => 5]);
+    $result = rewrite_row(['url' => OLD_URL, 'target_url' => NEW_URL, 'local_id' => 12, 'source_type' => 'content', 'source_pk' => 5]);
 
     // wp_update_post() runs wp_unslash() over what it is given, so what it must receive
     // is the intended text with every backslash doubled.
@@ -251,7 +252,7 @@ it('reports a meta value it cannot read as failed and writes nothing', function 
     };
     $GLOBALS['wpdb'] = $wpdb;
 
-    $result = rewrite_row(['url' => OLD_URL, 'target_url' => NEW_URL, 'source_type' => 'postmeta', 'source_pk' => 9, 'source_id' => 3]);
+    $result = rewrite_row(['url' => OLD_URL, 'target_url' => NEW_URL, 'source_type' => 'postmeta', 'source_pk' => 9, 'source_id' => 3, 'local_id' => 12]);
 
     expect($result)->toBe(['status' => 'failed', 'applied' => 3])
         ->and($wpdb->updates)->toBe(0);

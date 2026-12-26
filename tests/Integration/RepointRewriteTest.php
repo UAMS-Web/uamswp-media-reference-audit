@@ -57,7 +57,7 @@ final class RepointRewriteTest extends IntegrationTestCase
 
         $method = new ReflectionMethod(UAMS_MRA_Repoint::class, 'rewrite_row');
 
-        $result = $method->invoke(null, (object) ($row + ['url' => self::OLD_URL, 'target_url' => self::NEW_URL, 'source_key' => '']));
+        $result = $method->invoke(null, (object) ($row + ['url' => self::OLD_URL, 'target_url' => self::NEW_URL, 'source_key' => '', 'local_id' => self::factory()->attachment->create()]));
 
         $this->assertIsArray($result);
         /** @var array<string, mixed> $result */
@@ -115,7 +115,7 @@ final class RepointRewriteTest extends IntegrationTestCase
         wp_set_current_user(self::factory()->user->create(['role' => 'author']));
 
         $method = new ReflectionMethod(UAMS_MRA_Repoint::class, 'rewrite_row');
-        $result = $method->invoke(null, (object) ['url' => self::OLD_URL, 'target_url' => self::NEW_URL, 'source_key' => '', 'source_type' => 'content', 'source_pk' => $post_id]);
+        $result = $method->invoke(null, (object) ['url' => self::OLD_URL, 'target_url' => self::NEW_URL, 'source_key' => '', 'source_type' => 'content', 'source_pk' => $post_id, 'local_id' => self::factory()->attachment->create()]);
 
         $this->assertIsArray($result);
         $this->assertSame('failed', $result['status']);

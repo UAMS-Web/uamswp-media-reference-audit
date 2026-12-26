@@ -1281,6 +1281,10 @@ final class AdminRenderTest extends IntegrationTestCase
         /** @var wpdb $wpdb */
         global $wpdb;
 
+        if (get_post($id) === null) {
+            self::factory()->attachment->create(['import_id' => $id]);
+        }
+
         $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => $id, 'path_norm' => '2024/05/'.$base, 'base_norm' => $base]);
     }
 
