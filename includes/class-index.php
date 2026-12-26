@@ -26,7 +26,13 @@ class UAMS_MRA_Index
         // preg_replace() returns null only on a regex engine failure, and rawurldecode() reads null as the empty string, so the cast changes nothing.
         // @pest-mutate-ignore:RemoveStringCast
         $file = (string) preg_replace('#[?\#].*$#', '', $file);
-        $file = rawurldecode($file);
+        // A decoded Latin-1 escape such as `%E9` is not UTF-8, and `$wpdb` refuses a whole query that carries it.
+        // PHP 8.3's `mb_substr()` replaces such a byte and 8.2's keeps it, so it is replaced here for both. Not with
+        // the default `?`: a second pass over the result would cut the name there as a query string.
+        $substitute = mb_substitute_character();
+        mb_substitute_character(0x5F);
+        $file = mb_scrub(rawurldecode($file), 'UTF-8');
+        mb_substitute_character($substitute);
 
         // One separator, whatever the source wrote: dirname() and basename() read a
         // backslash as one only on Windows, so left alone the same value would split
@@ -124,6 +130,7 @@ class UAMS_MRA_Index
      * @return array{int, int} {count, last_id}
      *
      * @throws UAMS_MRA_Scan_Read_Exception When the attachments cannot be read.
+     * @throws UAMS_MRA_Scan_Write_Exception When the index cannot be written.
      */
     public static function build_batch($after, $limit): array
     {
@@ -163,7 +170,7 @@ class UAMS_MRA_Index
                 // @pest-mutate-ignore:RemoveIntegerCast
                 /** @var scalar|null $stored_file */
                 $stored_file = get_post_meta((int) $row->ID, '_wp_attached_file', true);
-                $file = (string) $stored_file;
+                $file = $stored_file;
             }
 
             [$path_norm, $base_norm] = self::normalize($file);
@@ -178,8 +185,16 @@ class UAMS_MRA_Index
         // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds the fixed `%d`/`%s` tuples, and the table name and every value are bound through `prepare()`.
         /** @var string $statement */
         $statement = $wpdb->prepare($sql, UAMS_MRA_Store::index_table(), ...$args);
-        $wpdb->query($statement);
+        $written = $wpdb->query($statement);
         // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+
+        // An attachment with no index row cannot be matched by path, so it would look unreferenced.
+        if ($written === false) {
+            $table = UAMS_MRA_Store::index_table();
+
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is never printed as it stands: the screen passes it through `esc_html()`, and WP-CLI prints plain text.
+            throw new UAMS_MRA_Scan_Write_Exception($table, sprintf('Could not write %s: %s', $table, $wpdb->last_error !== '' ? $wpdb->last_error : 'the query was empty'));
+        }
 
         return [count($rows), $last_id];
     }
@@ -235,7 +250,7 @@ class UAMS_MRA_Index
 
         foreach ($candidates as $candidate) {
             [, $base_norm] = self::normalize($candidate);
-            if ($base_norm !== '' && self::is_queryable($base_norm)) {
+            if ($base_norm !== '') {
                 $bases[$base_norm] = $base_norm;
             }
         }
@@ -262,28 +277,6 @@ class UAMS_MRA_Index
         }
 
         return $out;
-    }
-
-    /**
-     * Whether a base name can be bound into a query on the index.
-     *
-     * A name that is not UTF-8, such as one decoded from a Latin-1 `%E9`, matches no row in a UTF-8 column, and
-     * `$wpdb` refuses the whole query that carries it, which would fail the read on every attempt. A column in
-     * another character set, such as latin1, holds such bytes, so the name is kept there.
-     *
-     * @param  string  $base_norm  Normalized base name.
-     */
-    public static function is_queryable(string $base_norm): bool
-    {
-        global $wpdb;
-        /** @var wpdb $wpdb */
-        if (mb_check_encoding($base_norm, 'UTF-8')) {
-            return true;
-        }
-
-        $charset = $wpdb->get_col_charset(UAMS_MRA_Store::index_table(), 'base_norm');
-
-        return ! is_string($charset) || ! str_starts_with($charset, 'utf8');
     }
 
     /**

@@ -21,6 +21,11 @@ class UAMS_MRA_Scan_Read_Exception extends RuntimeException
 }
 
 /**
+ * A write in a scan step failed. It is retried and it stops the scan as a failed read does.
+ */
+class UAMS_MRA_Scan_Write_Exception extends UAMS_MRA_Scan_Read_Exception {}
+
+/**
  * Walks every content source and records which attachments are referenced.
  *
  * @phpstan-type RenderStats array{pages: int, found: int, absent: int, error: int, offsite: int}
@@ -223,9 +228,16 @@ class UAMS_MRA_Scanner
             'message' => $failure->getMessage(),
             'attempts' => $attempts,
         ];
-        $state['message'] = sprintf(
+        /* translators: 1: database table name, 2: number of attempts, 3: the database error. */
+        $template = __('The scan stopped: the %1$s table could not be read after %2$d attempts. %3$s', 'uams-mra');
+
+        if ($failure instanceof UAMS_MRA_Scan_Write_Exception) {
             /* translators: 1: database table name, 2: number of attempts, 3: the database error. */
-            __('The scan stopped: the %1$s table could not be read after %2$d attempts. %3$s', 'uams-mra'),
+            $template = __('The scan stopped: the %1$s table could not be written after %2$d attempts. %3$s', 'uams-mra');
+        }
+
+        $state['message'] = sprintf(
+            $template,
             $failure->table,
             $attempts,
             $failure->getMessage()

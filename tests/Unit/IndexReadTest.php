@@ -11,9 +11,9 @@ declare(strict_types=1);
 /**
  * Install a stand-in for $wpdb whose reads return `$rows` and leave `$error` behind.
  */
-function index_read_wpdb(mixed $rows, string $error = '', mixed $charset = 'utf8mb4'): void
+function index_read_wpdb(mixed $rows, string $error = '', int|bool $written = 1, string $writeError = ''): void
 {
-    $GLOBALS['wpdb'] = new class($rows, $error, $charset)
+    $GLOBALS['wpdb'] = new class($rows, $error, $written, $writeError)
     {
         public string $prefix = 'wp_';
 
@@ -26,11 +26,13 @@ function index_read_wpdb(mixed $rows, string $error = '', mixed $charset = 'utf8
         /** @var list<array{string, list<mixed>}> */
         public array $prepared = [];
 
-        public function __construct(private readonly mixed $rows, private readonly string $error, private readonly mixed $charset) {}
+        public function __construct(private readonly mixed $rows, private readonly string $error, private readonly int|bool $written, private readonly string $writeError) {}
 
-        public function get_col_charset(string $table, string $column): mixed
+        public function query(string $query): int|bool
         {
-            return $this->charset;
+            $this->last_error = $this->writeError;
+
+            return $this->written;
         }
 
         public function prepare(string $query, mixed ...$args): string
@@ -140,14 +142,49 @@ it('splits a long list into queries of a fixed size', function (Closure $read, i
     'filter_attachment_ids' => [static fn (int $count): array => UAMS_MRA_Index::filter_attachment_ids(range(1, $count)), 500],
 ]);
 
-it('keeps a name that is not UTF-8 only where the index column can hold it', function (mixed $charset, bool $queryable): void {
-    index_read_wpdb([], '', $charset);
+it('writes one tuple for each attachment and returns how far it got', function (): void {
+    Brain\Monkey\Functions\expect('get_post_meta')->once()->with(8, '_wp_attached_file', true)->andReturn('2025/11/B.jpg');
+    index_read_wpdb([(object) ['ID' => '5', 'file' => '2025/11/A.jpg'], (object) ['ID' => '8', 'file' => null]]);
 
-    expect(UAMS_MRA_Index::is_queryable("caf\xE9.jpg"))->toBe($queryable)
-        ->and(UAMS_MRA_Index::is_queryable('café.jpg'))->toBeTrue();
+    expect(UAMS_MRA_Index::build_batch(4, 10))->toBe([2, 8])
+        ->and(index_read_prepared()[1])->toBe([
+            'REPLACE INTO %i (attachment_id, path_norm, base_norm) VALUES (%d,%s,%s),(%d,%s,%s)',
+            ['wp_uams_mra_index', 5, '2025/11/a.jpg', 'a.jpg', 8, '2025/11/b.jpg', 'b.jpg'],
+        ]);
+});
+
+it('throws with the index table named when the write fails', function (string $error, string $reported): void {
+    index_read_wpdb([(object) ['ID' => '5', 'file' => 'a.jpg']], '', false, $error);
+
+    $failure = null;
+
+    try {
+        UAMS_MRA_Index::build_batch(4, 10);
+    } catch (UAMS_MRA_Scan_Write_Exception $uAMSMRAScanWriteException) {
+        $failure = $uAMSMRAScanWriteException;
+    }
+
+    expect($failure?->table)->toBe('wp_uams_mra_index')
+        ->and($failure?->getMessage())->toBe('Could not write wp_uams_mra_index: '.$reported);
 })->with([
-    'utf8mb4' => ['utf8mb4', false],
-    'utf8' => ['utf8', false],
-    'latin1' => ['latin1', true],
-    'unknown' => [false, true],
+    'with a database error' => ['Disk full', 'Disk full'],
+    'with none' => ['', 'the query was empty'],
 ]);
+
+it('replaces a byte that is not UTF-8 in a name, on every PHP version', function (): void {
+    // Set here, so that a value an earlier call left behind cannot stand in for the restored one.
+    mb_substitute_character(0x3F);
+
+    expect(UAMS_MRA_Index::normalize('2025/11/Caf%E9.jpg'))->toBe(['2025/11/caf_.jpg', 'caf_.jpg'])
+        // The render check and repoint normalize a base name a second time, so it has to come out the same.
+        ->and(UAMS_MRA_Index::normalize('caf_.jpg')[1])->toBe('caf_.jpg')
+        ->and(mb_substitute_character())->toBe(0x3F);
+});
+
+it('writes nothing when there are no more attachments', function (): void {
+    index_read_wpdb([]);
+
+    UAMS_MRA_Index::build_batch(7, 10);
+
+    expect(index_read_prepared())->toHaveCount(1);
+});
