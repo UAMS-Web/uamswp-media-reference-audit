@@ -965,13 +965,15 @@ it('reads the index result as a whole number', function (): void {
     expect($result['local_id'])->toBe(5);
 });
 
-it('gives an empty target when WordPress has no URL for the attachment', function (): void {
-    [$result] = repoint_classify([5], ['remote' => 3, 'original' => 'abc', 'noUrl' => true]);
-    [$sized] = repoint_classify([5], ['url' => MATCH_URL, 'remote' => 3, 'original' => 'abc', 'noUrl' => true, 'meta' => ['sizes' => []]]);
+it('gives nolocal for an attachment that has no URL, as one deleted since the scan has, and never asks the other host', function (string $url): void {
+    [$result, $log] = repoint_classify([5], ['url' => $url, 'remote' => 3, 'original' => 'abc', 'noUrl' => true, 'meta' => ['sizes' => []]]);
 
-    expect($result['target_url'])->toBe('')
-        ->and($sized['target_url'])->toBe('');
-});
+    expect($result)->toBe(['verdict' => 'nolocal', 'local_id' => 0, 'remote_bytes' => 0, 'local_bytes' => 0, 'target_url' => ''])
+        ->and($log->head)->toBe(0);
+})->with([
+    'full size' => ['https://old.example.edu/wp-content/uploads/2020/01/hero.jpg'],
+    'sized' => [MATCH_URL],
+]);
 
 // counts() and applied_counts()
 
