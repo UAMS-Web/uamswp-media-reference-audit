@@ -335,7 +335,7 @@
 			};
 
 			resizedBox.addEventListener( 'change', relabel );
-			// A browser can restore the box as ticked when the page is reloaded.
+			// The box may already be ticked when this runs.
 			relabel();
 		}
 
