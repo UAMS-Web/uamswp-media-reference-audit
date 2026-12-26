@@ -48,6 +48,14 @@
             "@test:integration"
         ],
         "test:unit": "pest",
+        "post-install-cmd": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php .claude/skills/upstream-patch-lifecycle/scripts/ensure-patches-applied.php"
+        ],
+        "post-update-cmd": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php .claude/skills/upstream-patch-lifecycle/scripts/ensure-patches-applied.php"
+        ],
         "mutate": [
             "Composer\\Config::disableProcessTimeout",
             "@php scripts/mutate.php"
