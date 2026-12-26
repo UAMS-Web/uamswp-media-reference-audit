@@ -401,6 +401,74 @@ final class IndexReadFailureTest extends IntegrationTestCase
         $this->assertSame('found', $this->renderResult($secondFiles[0]));
     }
 
+    public function test_a_file_whose_count_failed_is_counted_even_when_the_retried_page_no_longer_shows_it(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        [$parent] = $this->renderParent(['a.jpg']);
+        [, $others] = $this->renderParent(['b.jpg']);
+        $results = UAMS_MRA_Store::results_table();
+        $fetches = 0;
+        $counts = 0;
+
+        // The first fetch shows the other parent's file, and the retry's fetch does not.
+        add_filter('pre_http_request', static function () use (&$fetches): array {
+            /** @var array{baseurl: string} $uploads */
+            $uploads = wp_get_upload_dir();
+            $body = ++$fetches === 1 ? '<img src="'.$uploads['baseurl'].'/2025/11/b.jpg">' : '<p>page</p>';
+
+            return ['headers' => [], 'body' => $body, 'response' => ['code' => 200, 'message' => 'OK'], 'cookies' => [], 'filename' => null];
+        });
+        $this->setRenderState([$parent]);
+        $filter = static function (string $query) use (&$counts, $results): string {
+            if (! str_contains($query, 'r.ref_count = (') || ++$counts !== 1) {
+                return $query;
+            }
+
+            return str_replace($results, 'mra_missing_table', $query);
+        };
+
+        $this->suppressedErrors = true;
+        $wpdb->suppress_errors(true);
+        add_filter('query', $filter);
+        $state = UAMS_MRA_Scanner::step();
+        remove_filter('query', $filter);
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->assertSame('1', $wpdb->get_var($wpdb->prepare('SELECT ref_count FROM %i WHERE attachment_id = %d', $results, $others[0])));
+    }
+
+    public function test_a_failed_closing_recount_is_taken_again_without_fetching_the_pages_again(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        [$parent] = $this->renderParent(['a.jpg']);
+        $fetched = $this->servePages([$parent => ['a.jpg']]);
+        $this->setRenderState([$parent]);
+        $results = UAMS_MRA_Store::results_table();
+        $filter = static fn (string $query): string => str_contains($query, "WHERE source_type = 'render'")
+            ? str_replace($results, 'mra_missing_table', $query)
+            : $query;
+
+        $this->suppressedErrors = true;
+        $wpdb->suppress_errors(true);
+        add_filter('query', $filter);
+        $state = UAMS_MRA_Scanner::step();
+
+        $this->assertArrayNotHasKey('error', $state);
+        $this->assertSame('render', $state['step']);
+        $this->assertSame([], $state['render_queue']);
+        $this->assertSame(['pages' => 1, 'found' => 1, 'absent' => 0, 'error' => 0, 'offsite' => 0], $state['render_stats']);
+
+        // It goes on failing, so the scan stops.
+        $state = UAMS_MRA_Scanner::step();
+        remove_filter('query', $filter);
+
+        $this->assertIsArray($state['error']);
+        $this->assertSame($results, $state['error']['table']);
+        $this->assertSame([$parent], $fetched->getArrayCopy());
+    }
+
     /**
      * A published page with unexplained files attached to it.
      *

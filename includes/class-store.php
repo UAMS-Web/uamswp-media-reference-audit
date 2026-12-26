@@ -367,6 +367,29 @@ class UAMS_MRA_Store
     }
 
     /**
+     * Recompute the counts of every file a rendered page was found to display.
+     *
+     * The render step counts as it goes, but a count that fails is only made good if the retried page fetches and
+     * still shows the file. This takes its list from the references themselves, so it does not depend on either.
+     *
+     * @throws UAMS_MRA_Scan_Write_Exception When the write fails.
+     */
+    public static function recount_render_refs(): void
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        $sql = "UPDATE %i r SET
+			r.ref_count = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id ),
+			r.ref_count_strict = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id AND f.confidence >= 2 )
+			WHERE r.attachment_id IN ( SELECT attachment_id FROM %i WHERE source_type = 'render' )";
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds fixed text, and every table name is bound through `prepare()`.
+        /** @var string $statement */
+        $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table(), self::refs_table(), self::refs_table());
+        self::write($statement, self::results_table());
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+    }
+
+    /**
      * Record the outcome of a render check against a set of attachments.
      *
      * @param  array  $ids  Attachment IDs.

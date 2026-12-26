@@ -1309,6 +1309,8 @@ class UAMS_MRA_Scanner
     protected static function step_render($state)
     {
         if (empty($state['render_queue'])) {
+            UAMS_MRA_Store::recount_render_refs();
+
             return self::advance($state);
         }
 
@@ -1443,6 +1445,13 @@ class UAMS_MRA_Scanner
         $state['processed'] += count($batch);
 
         if (empty($state['render_queue'])) {
+            try {
+                UAMS_MRA_Store::recount_render_refs();
+            } catch (UAMS_MRA_Scan_Write_Exception) {
+                // The pages are written. The next step finds the queue empty and takes the recount again.
+                return $state;
+            }
+
             return self::advance($state);
         }
 
