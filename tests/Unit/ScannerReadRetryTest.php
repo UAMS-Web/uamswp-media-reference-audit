@@ -33,6 +33,12 @@ function scanner_retry_wpdb(mixed $rows, string $error): object
         public function get_results(string $query): mixed
         {
             $this->reads++;
+
+            // The scanner retries only its own read exception, so this ends a retry loop that would never stop.
+            if ($this->reads > 10) {
+                throw new LogicException('The batch was read more than 10 times.');
+            }
+
             $this->last_error = $this->error;
 
             return $this->rows;
