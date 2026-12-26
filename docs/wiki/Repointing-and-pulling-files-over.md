@@ -14,10 +14,15 @@ size checked against the local copy, giving one of:
 | `resized` | The library has this image, but not at the same byte size | Opt-in |
 | `differs` | Same filename, different file | No |
 | `ambiguous` | More than one local attachment shares the filename | No |
+| `missing` | The library lists the file, but it is not on the server | No |
 | `nolocal` | Nothing local has this filename -- it needs pulling over | No |
 | `unreachable` | The other host did not return the file | No |
 
-**Repoint** rewrites the rows the comparison cleared. Each value is re-read
+An attachment deleted since the last scan counts as not in the library. A file
+already pulled over is not compared again, so it is not offered twice.
+
+**Repoint** rewrites the rows the comparison cleared. A row whose attachment has
+been deleted since it was compared is reported as **failed**. Each value is re-read
 first, so a page edited since the scan is left alone rather than written from a
 stale plan.
 

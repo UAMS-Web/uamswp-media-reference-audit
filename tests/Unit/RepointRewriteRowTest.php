@@ -88,6 +88,7 @@ function rewrite_row_result(array $fields): array
         'source_pk' => 7,
         'source_key' => 'a_key',
         'source_id' => 55,
+        'local_id' => '12',
     ], $fields);
 
     $method = new ReflectionMethod(UAMS_MRA_Repoint::class, 'rewrite_row');
@@ -124,11 +125,24 @@ beforeEach(function (): void {
     when('wp_slash')->alias(static fn ($value) => is_string($value) ? addslashes($value) : $value);
     when('is_wp_error')->alias(static fn ($value): bool => $value === 'error');
     when('current_user_can')->justReturn(true);
+    when('wp_get_attachment_url')->justReturn(REWRITE_NEW);
 });
 
 afterEach(function (): void {
     unset($GLOBALS['wpdb']);
 });
+
+it('fails a row whose attachment was deleted since it was compared, and writes nothing', function (string $type): void {
+    $asked = null;
+    when('wp_get_attachment_url')->alias(static function (int $id) use (&$asked): bool {
+        $asked = $id;
+
+        return false;
+    });
+
+    expect(rewrite_row_result(['source_type' => $type]))->toBe(['status' => 'failed', 'applied' => 3])
+        ->and($asked)->toBe(12);
+})->with(['content', 'option', 'postmeta']);
 
 it('skips a revision and a revision meta row, whatever the URLs are', function (string $type): void {
     expect(rewrite_row_result(['source_type' => $type]))->toBe(['status' => 'skipped', 'applied' => 2]);

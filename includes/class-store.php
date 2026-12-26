@@ -553,9 +553,11 @@ class UAMS_MRA_Store
         $with_local = (int) $wpdb->get_var(
             $wpdb->prepare(
                 'SELECT COUNT(DISTINCT o.url_hash) FROM %i o
-			 INNER JOIN %i x ON x.base_norm = o.base_norm',
+			 INNER JOIN %i x ON x.base_norm = o.base_norm
+			 INNER JOIN %i p ON p.ID = x.attachment_id AND p.post_type = \'attachment\'',
                 $t,
-                self::index_table()
+                self::index_table(),
+                $wpdb->posts
             )
         );
 
@@ -640,7 +642,7 @@ class UAMS_MRA_Store
         /** @var wpdb $wpdb */
         /** @var literal-string $where */
         $where = '';
-        $args = [self::index_table(), self::offsite_table()];
+        $args = [self::index_table(), $wpdb->posts, self::offsite_table()];
 
         if ($host !== '') {
             $where = 'WHERE o.host = %s';
@@ -656,7 +658,8 @@ class UAMS_MRA_Store
 					GROUP_CONCAT(DISTINCT o.source_type ORDER BY o.source_type SEPARATOR ', ') AS source_types,
 					(
 						SELECT GROUP_CONCAT(x.attachment_id ORDER BY x.attachment_id SEPARATOR ',')
-						FROM %i x WHERE x.base_norm = o.base_norm
+						FROM %i x INNER JOIN %i p ON p.ID = x.attachment_id AND p.post_type = 'attachment'
+						WHERE x.base_norm = o.base_norm
 					) AS local_ids
 				FROM %i o
 				{$where}

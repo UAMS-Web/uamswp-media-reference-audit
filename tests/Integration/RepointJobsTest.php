@@ -55,9 +55,15 @@ final class RepointJobsTest extends IntegrationTestCase
      */
     private array $files = [];
 
+    /**
+     * An attachment that exists, for rows that name one.
+     */
+    private int $kept = 0;
+
     public function set_up(): void
     {
         parent::set_up();
+        $this->kept = self::factory()->attachment->create();
 
         UAMS_MRA_Store::install();
         UAMS_MRA_Store::reset();
@@ -187,6 +193,11 @@ final class RepointJobsTest extends IntegrationTestCase
             'applied' => 0,
         ], $over);
 
+        // A compared row with a target names the attachment it points at.
+        if ($row['target_url'] !== '' && ! array_key_exists('local_id', $over)) {
+            $row['local_id'] = $this->kept;
+        }
+
         /** @var string $rowUrl */
         $rowUrl = $row['url'];
         $row['url_hash'] = md5($rowUrl);
@@ -222,7 +233,7 @@ final class RepointJobsTest extends IntegrationTestCase
      */
     private function rewrite(array $over): array
     {
-        $result = $this->call('rewrite_row', (object) array_merge(['url' => self::OLD, 'target_url' => self::NEW, 'source_key' => '', 'source_id' => 0, 'source_pk' => 0], $over));
+        $result = $this->call('rewrite_row', (object) array_merge(['url' => self::OLD, 'target_url' => self::NEW, 'source_key' => '', 'source_id' => 0, 'source_pk' => 0, 'local_id' => $this->kept], $over));
 
         $this->assertIsArray($result);
         /** @var array<string, mixed> $result */
@@ -845,7 +856,39 @@ final class RepointJobsTest extends IntegrationTestCase
         $this->assertSame('nolocal', $this->stored($rows['none'])['verdict']);
     }
 
+    public function test_planning_again_keeps_a_pulled_file_while_its_attachment_exists(): void
+    {
+        $kept = self::factory()->attachment->create();
+        $deleted = self::factory()->attachment->create();
+        wp_delete_attachment($deleted, true);
+        $pulled = $this->row(['verdict' => 'sideloaded', 'local_id' => $kept, 'target_url' => self::NEW]);
+        $lost = $this->row(['url' => 'https://old.example.edu/b.pdf', 'base_norm' => 'b.pdf', 'verdict' => 'sideloaded', 'local_id' => $deleted, 'target_url' => self::NEW]);
+
+        $job = UAMS_MRA_Repoint::start_plan();
+        UAMS_MRA_Repoint::step();
+
+        $this->assertSame(1, $job['total']);
+        $this->assertSame('sideloaded', $this->stored($pulled)['verdict']);
+        $this->assertSame(self::NEW, $this->stored($pulled)['target_url']);
+        $this->assertSame('nolocal', $this->stored($lost)['verdict']);
+        $this->assertSame('', $this->stored($lost)['target_url']);
+    }
+
     // ----------------------------------------------------------------- apply
+
+    public function test_applying_does_not_point_a_page_at_an_attachment_deleted_since_it_was_compared(): void
+    {
+        $post = self::factory()->post->create(['post_content' => 'See '.self::OLD]);
+        $deleted = self::factory()->attachment->create();
+        wp_delete_attachment($deleted, true);
+        $row = $this->row(['verdict' => 'identical', 'local_id' => $deleted, 'target_url' => self::NEW, 'source_pk' => $post, 'source_id' => $post]);
+        $this->putJob(['phase' => 'apply', 'total' => 1, 'done' => 0, 'applied' => 0, 'failed' => 0, 'skipped' => 0]);
+
+        UAMS_MRA_Repoint::step();
+
+        $this->assertSame('3', $this->stored($row)['applied']);
+        $this->assertStringContainsString(self::OLD, (string) get_post_field('post_content', $post));
+    }
 
     public function test_an_apply_batch_rewrites_the_rows_in_order_up_to_the_limit_and_records_each_outcome(): void
     {

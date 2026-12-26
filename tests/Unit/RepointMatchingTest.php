@@ -123,7 +123,7 @@ it('describes every verdict the plan can reach', function (): void {
 
     $verdicts = UAMS_MRA_Repoint::verdicts();
 
-    expect(array_keys($verdicts))->toBe(['identical', 'resized', 'differs', 'ambiguous', 'nolocal', 'unreachable', 'sideloaded', 'fetchfailed', 'toobig', 'rejected', 'crashed'])
+    expect(array_keys($verdicts))->toBe(['identical', 'resized', 'differs', 'ambiguous', 'missing', 'nolocal', 'unreachable', 'sideloaded', 'fetchfailed', 'toobig', 'rejected', 'crashed'])
         ->and(array_filter($verdicts, static fn ($text): bool => $text === '' || ! is_string($text)))->toBe([]);
 });
 
@@ -822,8 +822,10 @@ function repoint_classify(array $candidates, array $opts = []): array
     });
     when('wp_remote_retrieve_response_code')->alias(repoint_response_code(...));
     when('wp_remote_retrieve_header')->alias(repoint_response_header(...));
-    when('get_attached_file')->justReturn($dir.'hero.jpg');
-    when('wp_get_attachment_url')->justReturn(($opts['noUrl'] ?? false) ? false : 'https://site.example.edu/wp-content/uploads/2020/01/hero.jpg');
+    when('get_attached_file')->justReturn(array_key_exists('attached', $opts) ? $opts['attached'] : $dir.'hero.jpg');
+    /** @var list<int> $deleted */
+    $deleted = $opts['deleted'] ?? [];
+    when('wp_get_attachment_url')->alias(static fn (int $id): string|bool => (($opts['noUrl'] ?? false) || in_array($id, $deleted, true)) ? false : 'https://site.example.edu/wp-content/uploads/2020/01/hero.jpg');
     when('wp_get_attachment_metadata')->justReturn($opts['meta'] ?? false);
 
     /** @var array{verdict: string, local_id: int, remote_bytes: int, local_bytes: int, target_url: string} $result */
@@ -881,11 +883,41 @@ it('gives differs when the original has another size', function (int $remote, st
     'a smaller remote file' => [3, 'abcdefg'],
 ]);
 
-it('gives differs for an original that cannot be read, since zero bytes is not the remote size', function (): void {
-    [$result] = repoint_classify([5], ['remote' => 7]);
+it('gives missing for an original that is not on the server, and never asks the other host', function (string $url): void {
+    [$result, $log] = repoint_classify([5], ['url' => $url, 'remote' => 7, 'meta' => ['sizes' => []]]);
 
-    expect($result['verdict'])->toBe('differs')
-        ->and($result['local_bytes'])->toBe(0);
+    expect($result)->toBe(['verdict' => 'missing', 'local_id' => 5, 'remote_bytes' => 0, 'local_bytes' => 0, 'target_url' => ''])
+        ->and($log->head)->toBe(0);
+})->with([
+    'full size' => ['https://old.example.edu/wp-content/uploads/2020/01/hero.jpg'],
+    'sized' => [MATCH_URL],
+]);
+
+it('gives missing for an attachment with no file at all', function (mixed $file): void {
+    [$result] = repoint_classify([5], ['remote' => 7, 'attached' => $file]);
+
+    expect($result['verdict'])->toBe('missing');
+})->with([
+    'none recorded' => [false],
+    'an empty path' => [''],
+]);
+
+it('acts on a generated size that is on the server although the original is not', function (): void {
+    [$result] = repoint_classify([5], [
+        'url' => MATCH_URL,
+        'remote' => 4,
+        'files' => ['hero-300x200.jpg' => 'wxyz'],
+        'meta' => ['sizes' => [['file' => 'hero-300x200.jpg', 'width' => 300, 'height' => 200]]],
+    ]);
+
+    expect($result['verdict'])->toBe('identical');
+});
+
+it('does not count a deleted attachment toward ambiguous', function (): void {
+    [$result] = repoint_classify([4, 5], ['remote' => 3, 'original' => 'abc', 'deleted' => [4]]);
+
+    expect($result['verdict'])->toBe('identical')
+        ->and($result['local_id'])->toBe(5);
 });
 
 it('does not take an empty remote file for a missing one', function (): void {

@@ -739,8 +739,11 @@ final class StoreTest extends IntegrationTestCase
             $this->offsite('https://cdn.example.net/b.jpg', ['base_norm' => 'b.jpg', 'host' => 'cdn.example.net', 'source_id' => 3]),
         ]);
 
-        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => 10, 'base_norm' => 'a.jpg']);
-        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => 11, 'base_norm' => 'a.jpg']);
+        $deleted = self::factory()->attachment->create();
+        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => $deleted, 'base_norm' => 'b.jpg']);
+        wp_delete_attachment($deleted, true);
+        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => self::factory()->attachment->create(), 'base_norm' => 'a.jpg']);
+        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => self::factory()->attachment->create(), 'base_norm' => 'a.jpg']);
 
         $this->assertSame(['hits' => 3, 'files' => 2, 'hosts' => 2, 'with_local' => 1], UAMS_MRA_Store::offsite_summary());
     }
@@ -774,15 +777,20 @@ final class StoreTest extends IntegrationTestCase
             $this->offsite('https://cdn.example.net/c.jpg', ['base_norm' => 'c.jpg', 'host' => 'cdn.example.net', 'source_id' => 4]),
         ]);
 
-        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => 12, 'base_norm' => 'a.jpg']);
-        $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => 10, 'base_norm' => 'a.jpg']);
+        $first = self::factory()->attachment->create();
+        $second = self::factory()->attachment->create();
+        $deleted = self::factory()->attachment->create();
+        wp_delete_attachment($deleted, true);
+        foreach ([$second, $first, $deleted] as $id) {
+            $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => $id, 'base_norm' => 'a.jpg']);
+        }
 
         $files = self::offsiteFiles();
 
         $this->assertSame(['https://old.example.edu/a.jpg', 'https://cdn.example.net/c.jpg', 'https://old.example.edu/b.jpg'], array_column($files, 'url'));
         $this->assertSame('2', $files[0]['hits']);
         $this->assertSame('content, meta', $files[0]['source_types']);
-        $this->assertSame('10,12', $files[0]['local_ids']);
+        $this->assertSame($first.','.$second, $files[0]['local_ids']);
         $this->assertSame(md5('https://old.example.edu/a.jpg'), $files[0]['url_hash']);
         $this->assertNull($files[1]['local_ids']);
     }
