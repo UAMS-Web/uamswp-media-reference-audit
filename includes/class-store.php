@@ -351,19 +351,19 @@ class UAMS_MRA_Store
             return;
         }
 
-        foreach (array_chunk($ids, 200) as $chunk) {
-            /** @var literal-string $placeholders */
-            $placeholders = implode(',', array_fill(0, count($chunk), '%d'));
-            $sql = "UPDATE %i r SET
-				r.ref_count = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id ),
-				r.ref_count_strict = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id AND f.confidence >= 2 )
-				WHERE r.attachment_id IN ({$placeholders})";
-            // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound ID, and the table names and every ID are bound through `prepare()`.
-            /** @var string $statement */
-            $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table(), self::refs_table(), ...$chunk);
-            self::write($statement, self::results_table());
-            // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
-        }
+        // One statement for all of them, never chunks. A count that is partly written is not made good by a retry:
+        // the render step skips a page once its own files are counted, so the rest would stay at no references.
+        /** @var literal-string $placeholders */
+        $placeholders = implode(',', array_fill(0, count($ids), '%d'));
+        $sql = "UPDATE %i r SET
+			r.ref_count = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id ),
+			r.ref_count_strict = ( SELECT COUNT(*) FROM %i f WHERE f.attachment_id = r.attachment_id AND f.confidence >= 2 )
+			WHERE r.attachment_id IN ({$placeholders})";
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound ID, and the table names and every ID are bound through `prepare()`.
+        /** @var string $statement */
+        $statement = $wpdb->prepare($sql, self::results_table(), self::refs_table(), self::refs_table(), ...$ids);
+        self::write($statement, self::results_table());
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
     }
 
     /**
