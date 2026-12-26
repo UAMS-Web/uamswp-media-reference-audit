@@ -260,6 +260,24 @@ class UAMS_MRA_Repoint
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- the statement was built by `prepare()` above.
         $wpdb->query($statement);
 
+        // A kept row still has to have its file: one removed from the server since the pull is not one to repoint to.
+        /** @var list<object{local_id: string, target_url: string}> $pulled */
+        $pulled = $wpdb->get_results($wpdb->prepare("SELECT DISTINCT local_id, target_url FROM %i WHERE verdict = 'sideloaded' AND applied = 0", $t));
+
+        foreach ($pulled as $row) {
+            $file = get_attached_file((int) $row->local_id);
+            $path = (string) wp_parse_url($row->target_url, PHP_URL_PATH);
+
+            if ($file && is_file(dirname($file).'/'.wp_basename($path))) {
+                continue;
+            }
+
+            /** @var string $statement */
+            $statement = $wpdb->prepare("UPDATE %i SET verdict = 'missing', target_url = '' WHERE verdict = 'sideloaded' AND applied = 0 AND target_url = %s", $t, $row->target_url);
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- the statement was built by `prepare()` above.
+            $wpdb->query($statement);
+        }
+
         $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(DISTINCT url_hash) FROM %i WHERE verdict = '' AND applied = 0", $t));
 
         $job = [

@@ -858,10 +858,11 @@ final class RepointJobsTest extends IntegrationTestCase
 
     public function test_planning_again_keeps_a_pulled_file_while_its_attachment_exists(): void
     {
-        $kept = self::factory()->attachment->create();
+        $kept = $this->attachment('2024/05/pulled.pdf', 'x');
+        $target = (string) wp_get_attachment_url($kept);
         $deleted = self::factory()->attachment->create();
         wp_delete_attachment($deleted, true);
-        $pulled = $this->row(['verdict' => 'sideloaded', 'local_id' => $kept, 'target_url' => self::NEW]);
+        $pulled = $this->row(['verdict' => 'sideloaded', 'local_id' => $kept, 'target_url' => $target]);
         $lost = $this->row(['url' => 'https://old.example.edu/b.pdf', 'base_norm' => 'b.pdf', 'verdict' => 'sideloaded', 'local_id' => $deleted, 'target_url' => self::NEW]);
 
         $job = UAMS_MRA_Repoint::start_plan();
@@ -869,9 +870,25 @@ final class RepointJobsTest extends IntegrationTestCase
 
         $this->assertSame(1, $job['total']);
         $this->assertSame('sideloaded', $this->stored($pulled)['verdict']);
-        $this->assertSame(self::NEW, $this->stored($pulled)['target_url']);
+        $this->assertSame($target, $this->stored($pulled)['target_url']);
         $this->assertSame('nolocal', $this->stored($lost)['verdict']);
         $this->assertSame('', $this->stored($lost)['target_url']);
+    }
+
+    public function test_planning_again_does_not_keep_a_pulled_file_that_is_gone_from_the_server(): void
+    {
+        $original = $this->attachment('2024/05/pulled.pdf', 'x');
+        $sizeless = $this->attachment('2024/05/sized.pdf', 'y');
+        $gone = $this->row(['verdict' => 'sideloaded', 'local_id' => $original, 'target_url' => (string) wp_get_attachment_url($original)]);
+        $lost_size = $this->row(['url' => 'https://old.example.edu/b.pdf', 'base_norm' => 'b.pdf', 'verdict' => 'sideloaded', 'local_id' => $sizeless, 'target_url' => dirname((string) wp_get_attachment_url($sizeless)).'/sized-300x200.pdf']);
+        wp_delete_file((string) get_attached_file($original));
+
+        UAMS_MRA_Repoint::start_plan();
+
+        foreach ([$gone, $lost_size] as $row) {
+            $this->assertSame('missing', $this->stored($row)['verdict']);
+            $this->assertSame('', $this->stored($row)['target_url']);
+        }
     }
 
     // ----------------------------------------------------------------- apply
