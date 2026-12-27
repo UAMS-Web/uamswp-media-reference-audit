@@ -494,6 +494,75 @@ final class ArchiveTest extends IntegrationTestCase
         $this->assertSame([], $job['skipped']);
     }
 
+    /**
+     * Give an attachment an edited file, as the media library's editor does, and note what it had before.
+     *
+     * @return string The path of the file from before the edit.
+     */
+    private function editImage(int $id, string $edited): string
+    {
+        $before = (string) get_attached_file($id);
+        $after = substr($before, 0, -4).'-e1700000000123.jpg';
+        file_put_contents($after, $edited);
+        $this->files[] = $after;
+        update_attached_file($id, $after);
+        update_post_meta($id, '_wp_attachment_backup_sizes', [
+            'thumbnail-orig' => ['width' => 150, 'height' => 150, 'file' => 'not-archived-150x150.jpg'],
+            'full-orig' => ['width' => 10, 'height' => 10, 'filesize' => 1, 'file' => basename($before)],
+        ]);
+
+        return $before;
+    }
+
+    public function test_an_edited_image_goes_in_with_the_file_from_before_the_edit(): void
+    {
+        $id = $this->attachment('meadow.jpg', 'before the edit');
+        $original = $this->relative($id);
+        $this->editImage($id, 'edited');
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($id), $original, 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame(1, $job['files']);
+        $this->assertSame(6 + 15, $job['bytes']);
+        $rows = array_map(static fn (array $row): array => array_slice($row, 0, 3), array_slice($this->manifest($job, 1), 1));
+        $this->assertSame([[(string) $id, $this->relative($id), '6'], [(string) $id, $original, '15']], $rows);
+    }
+
+    public function test_an_edited_scaled_image_goes_in_with_the_scaled_copy_and_the_upload(): void
+    {
+        ['id' => $id] = $this->scaledImage('quarry', 'scaled', 'full size');
+        $scaled = $this->relative($id);
+        $upload = $this->uploadOf($id);
+        $this->editImage($id, 'edited');
+        UAMS_MRA_Archive::start([$id]);
+
+        $this->assertSame([$this->relative($id), $upload, $scaled, 'manifest.csv'], $this->entries($this->finish(), 1));
+    }
+
+    public function test_an_edited_image_that_was_restored_goes_in_once(): void
+    {
+        $id = $this->attachment('restored.jpg', 'original');
+        $before = $this->editImage($id, 'edited');
+        update_attached_file($id, $before);
+        UAMS_MRA_Archive::start([$id]);
+
+        $this->assertSame([$this->relative($id), 'manifest.csv'], $this->entries($this->finish(), 1));
+    }
+
+    public function test_an_edited_image_whose_earlier_file_is_gone_is_still_archived(): void
+    {
+        $id = $this->attachment('gone.jpg', 'original');
+        unlink($this->editImage($id, 'edited'));
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($id), 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame([], $job['skipped']);
+    }
+
     public function test_the_two_files_of_a_scaled_image_share_a_part(): void
     {
         $first = $this->attachment('first.jpg', str_repeat('a', 4000));

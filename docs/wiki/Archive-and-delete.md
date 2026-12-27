@@ -32,6 +32,10 @@ in the manifest under the same ID, so a part can hold more files than the number
 of items the progress line counts. To put a scaled image back at full size, use
 the file without `-scaled`.
 
+An image edited in the media library keeps the file from before its first edit,
+which **Restore image** uses. That file goes into the archive in the same way.
+Versions between the first and the last edit are left out.
+
 Archives live in `wp-content/uploads/uams-mra-archives/` behind an unguessable
 folder name, an `.htaccess` deny, and a capability check on the download itself,
 they are never served directly. They are deleted automatically after a day, when

@@ -17,8 +17,9 @@
  * Only the originals go in, not the generated sizes: WordPress can rebuild
  * those, and on a library that is mostly PDFs and video they would be dead
  * weight. An image WordPress scaled down, turned upright or converted has two
- * originals, the copy the site uses and the upload it was made from, and deleting
- * the attachment removes both. The manifest carries what a restore needs.
+ * originals, the copy the site uses and the upload it was made from, and one
+ * edited in the media library keeps the file from before the first edit. Deleting
+ * the attachment removes them all. The manifest carries what a restore needs.
  */
 defined('ABSPATH') || exit;
 
@@ -382,9 +383,10 @@ class UAMS_MRA_Archive
     /**
      * The files of an attachment that WordPress cannot rebuild, with their sizes.
      *
-     * The attached file, and for an image that WordPress scaled down, turned
-     * upright or converted, the upload it was made from. A file that is not on
-     * disk is left out, so an attachment with neither has none.
+     * The attached file, for an image that WordPress scaled down, turned upright
+     * or converted the upload it was made from, and for an edited image the file
+     * from before its first edit. A file that is not on disk is left out, so an
+     * attachment with none of them on disk gives an empty list.
      *
      * @param  int  $id  Attachment ID.
      * @return array<string, int> Absolute path => bytes.
@@ -393,8 +395,19 @@ class UAMS_MRA_Archive
     {
         $files = [];
 
-        // Where WordPress made no such copy both are the same path, so the file is listed once.
-        foreach ([get_attached_file($id), wp_get_original_image_path($id)] as $path) {
+        $attached = get_attached_file($id);
+        $paths = [$attached, wp_get_original_image_path($id)];
+
+        // The media library's editor keeps the file from before the first edit, for **Restore image**.
+        /** @var array{full-orig?: array{file?: string}}|string $backups */
+        $backups = get_post_meta($id, '_wp_attachment_backup_sizes', true);
+
+        if ($attached && is_array($backups) && ! empty($backups['full-orig']['file'])) {
+            $paths[] = path_join(dirname($attached), basename($backups['full-orig']['file']));
+        }
+
+        // Paths that name one file, as they do for an image never scaled or edited, list it once.
+        foreach ($paths as $path) {
             if ($path && file_exists($path)) {
                 // The file exists, so `filesize()` returns an integer already.
                 // owner: @joshdaugherty, review: 2027-01-26
