@@ -899,6 +899,81 @@ final class AdminRequestsTest extends IntegrationTestCase
         $this->assertSame([$two, $one], UAMS_MRA_Selection::get());
     }
 
+    /**
+     * Store results for a number of files that have no attachment post, numbered from 900001 and sized by number.
+     */
+    private function seedMany(int $count): void
+    {
+        /** @var wpdb $wpdb */
+        global $wpdb;
+
+        $table = UAMS_MRA_Store::results_table();
+
+        foreach (array_chunk(range(1, $count), 1000) as $numbers) {
+            $values = array_map(static fn (int $n): string => '('.(900000 + $n).', '.$n.')', $numbers);
+            $wpdb->query("INSERT INTO {$table} (attachment_id, bytes) VALUES ".implode(',', $values));
+        }
+    }
+
+    public function test_a_filter_that_fits_one_selection_exactly_gives_no_notice(): void
+    {
+        $this->seedMany(UAMS_MRA_Selection::MAX);
+
+        $this->handle(['uams_mra_select_filter' => '1', '_wpnonce' => wp_create_nonce('uams_mra_select')]);
+
+        $this->assertCount(UAMS_MRA_Selection::MAX, UAMS_MRA_Selection::get());
+        $this->assertSame('', get_user_meta(get_current_user_id(), '_uams_mra_notice', true));
+    }
+
+    public function test_a_filter_past_the_limit_of_one_selection_says_it_was_cut(): void
+    {
+        $this->seedMany(UAMS_MRA_Selection::MAX + 1);
+
+        $end = $this->handle(['uams_mra_select_filter' => '1', '_wpnonce' => wp_create_nonce('uams_mra_select')]);
+
+        $this->assertSame(UAMS_MRA_Admin::url(['action' => 'review']), $end?->detail);
+        $ids = UAMS_MRA_Selection::get();
+        $this->assertCount(UAMS_MRA_Selection::MAX, $ids);
+        $this->assertNotContains(900001, $ids, 'the smallest file is the one left out');
+        $this->assertSame(
+            ['message' => 'That filter matches more files than one selection holds, so only the 5,000 largest are listed here. Archive and delete these, then select again for the rest.', 'type' => 'warning'],
+            get_user_meta(get_current_user_id(), '_uams_mra_notice', true)
+        );
+    }
+
+    public function test_a_pasted_list_past_the_limit_of_one_selection_says_it_was_cut(): void
+    {
+        /** @var wpdb $wpdb */
+        global $wpdb;
+
+        $ids = range(900001, 900001 + UAMS_MRA_Selection::MAX);
+
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            $values = array_map(static fn (int $id): string => "({$id}, 'attachment', 'inherit', '', '', '', '', '', '')", $chunk);
+            $wpdb->query("INSERT INTO {$wpdb->posts} (ID, post_type, post_status, post_content, post_title, post_excerpt, to_ping, pinged, post_content_filtered) VALUES ".implode(',', $values));
+        }
+
+        // One read for all of them, not one for each.
+        _prime_post_caches($ids, false, false);
+        $nonce = ['uams_mra_select_text' => '1', '_wpnonce' => wp_create_nonce('uams_mra_select')];
+        $cut = 'One selection holds 5,000 files, so only the first 5,000 of the 5,001 matched are listed here.';
+
+        $this->handle(['pasted' => implode("\n", $ids)] + $nonce);
+        $this->assertSame(array_slice($ids, 0, UAMS_MRA_Selection::MAX), UAMS_MRA_Selection::get());
+        $this->assertSame(['message' => $cut, 'type' => 'warning'], get_user_meta(get_current_user_id(), '_uams_mra_notice', true));
+
+        $this->handle(['pasted' => implode("\n", $ids)."\nmissing.pdf"] + $nonce);
+        $this->assertSame(
+            ['message' => $cut.' Matched 5,001 files. 1 entries matched nothing and were left out: missing.pdf', 'type' => 'warning'],
+            get_user_meta(get_current_user_id(), '_uams_mra_notice', true)
+        );
+
+        delete_user_meta(get_current_user_id(), '_uams_mra_notice');
+        $this->handle(['pasted' => implode("\n", array_slice($ids, 0, UAMS_MRA_Selection::MAX))] + $nonce);
+        $this->assertCount(UAMS_MRA_Selection::MAX, UAMS_MRA_Selection::get());
+        $this->assertSame('', get_user_meta(get_current_user_id(), '_uams_mra_notice', true));
+    }
+
     public function test_pasted_text_that_matches_nothing_redirects_back_with_a_warning(): void
     {
         foreach ([[], ['pasted' => ''], ['pasted' => "nothing.pdf\n99999999"]] as $extra) {
@@ -1215,9 +1290,12 @@ final class AdminRequestsTest extends IntegrationTestCase
         $this->assertSame(33, $payload['percent']);
         $this->assertSame(2, $payload['skipped']);
         $this->assertSame('1.5 KB', $payload['bytes']);
-        $this->assertSame('1 of 3 files · 1.5 KB', $payload['progress']);
+        $this->assertSame('1 of 3 files · 1.5 KB · 2 left out because they could not be read', $payload['progress']);
         $this->assertCount(1, $payload['parts']);
         $this->assertSame('1.5 KB', $payload['parts'][0]['size']);
+
+        $job['skipped'] = ['a'];
+        $this->assertSame('1 of 3 files · 1.5 KB · 1 left out because they could not be read', $this->archivePayloadOf($job)['progress']);
 
         $job['cursor'] = 99;
         $this->assertSame(100, $this->archivePayloadOf($job)['percent']);

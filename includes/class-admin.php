@@ -433,6 +433,12 @@ class UAMS_MRA_Admin
             }
 
             UAMS_MRA_Selection::store($ids);
+
+            if (count($ids) > UAMS_MRA_Selection::MAX) {
+                /* translators: %s: most files one selection holds. */
+                $this->notice(sprintf(__('That filter matches more files than one selection holds, so only the %s largest are listed here. Archive and delete these, then select again for the rest.', 'uams-mra'), number_format_i18n(UAMS_MRA_Selection::MAX)), 'warning');
+            }
+
             wp_safe_redirect(self::url(['action' => 'review']));
             exit;
         }
@@ -451,18 +457,29 @@ class UAMS_MRA_Admin
         }
 
         UAMS_MRA_Selection::store($resolved['ids']);
+        $left_out = [];
+
+        if (count($resolved['ids']) > UAMS_MRA_Selection::MAX) {
+            $left_out[] = sprintf(
+                /* translators: 1: most files one selection holds, 2: number matched. */
+                __('One selection holds %1$s files, so only the first %1$s of the %2$s matched are listed here.', 'uams-mra'),
+                number_format_i18n(UAMS_MRA_Selection::MAX),
+                number_format_i18n(count($resolved['ids']))
+            );
+        }
 
         if (! empty($resolved['unmatched'])) {
-            $this->notice(
-                sprintf(
-                    /* translators: 1: number matched, 2: number not matched, 3: the unmatched entries. */
-                    __('Matched %1$s files. %2$s entries matched nothing and were left out: %3$s', 'uams-mra'),
-                    number_format_i18n(count($resolved['ids'])),
-                    number_format_i18n(count($resolved['unmatched'])),
-                    implode(', ', array_slice($resolved['unmatched'], 0, 20))
-                ),
-                'warning'
+            $left_out[] = sprintf(
+                /* translators: 1: number matched, 2: number not matched, 3: the unmatched entries. */
+                __('Matched %1$s files. %2$s entries matched nothing and were left out: %3$s', 'uams-mra'),
+                number_format_i18n(count($resolved['ids'])),
+                number_format_i18n(count($resolved['unmatched'])),
+                implode(', ', array_slice($resolved['unmatched'], 0, 20))
             );
+        }
+
+        if ($left_out !== []) {
+            $this->notice(implode(' ', $left_out), 'warning');
         }
 
         wp_safe_redirect(self::url(['action' => 'review']));
@@ -613,22 +630,29 @@ class UAMS_MRA_Admin
         // size_format() converts a numeric string the same way, so the cast changes nothing.
         // @pest-mutate-ignore:RemoveIntegerCast
         $bytes = size_format((int) $job['bytes'], 1);
+        $skipped = count((array) $job['skipped']);
+        $progress = sprintf(
+            /* translators: 1: files archived, 2: total files, 3: disk space. */
+            __('%1$s of %2$s files · %3$s', 'uams-mra'),
+            number_format_i18n($job['files']),
+            number_format_i18n(count($job['ids'])),
+            $bytes
+        );
+
+        if ($skipped > 0) {
+            /* translators: %s: number of files. */
+            $progress .= ' · '.sprintf(__('%s left out because they could not be read', 'uams-mra'), number_format_i18n($skipped));
+        }
 
         return [
             'done' => ! empty($job['done']),
             'percent' => min(100, (int) round(($job['cursor'] / $total) * 100)),
             'files' => (int) $job['files'],
             'bytes' => $bytes,
-            'skipped' => count((array) $job['skipped']),
+            'skipped' => $skipped,
             'parts' => $parts,
             'total' => count($job['ids']),
-            'progress' => sprintf(
-                /* translators: 1: files archived, 2: total files, 3: disk space. */
-                __('%1$s of %2$s files · %3$s', 'uams-mra'),
-                number_format_i18n($job['files']),
-                number_format_i18n(count($job['ids'])),
-                $bytes
-            ),
+            'progress' => $progress,
         ];
     }
 
@@ -828,6 +852,15 @@ class UAMS_MRA_Admin
                     }
         ?>
 				</div>
+
+				<?php if ($job && ! empty($job['skipped'])) { ?>
+					<p class="uams-mra-left-out">
+						<?php
+                        /* translators: %s: number of files. */
+                        echo esc_html(sprintf(__('Files left out of this archive because they could not be read: %s. The archive cannot bring them back once they are deleted.', 'uams-mra'), number_format_i18n(count($job['skipped']))));
+				    ?>
+					</p>
+				<?php } ?>
 
 				<?php if ($job) { ?>
 					<form method="post" class="uams-mra-discard">
@@ -1143,20 +1176,12 @@ class UAMS_MRA_Admin
         global $wpdb;
         /** @var wpdb $wpdb */
 
-        // The view is text.
-        /** @var array{view?: string} $_GET */
-        $view = isset($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : UAMS_MRA_List_Table::default_view();
-        $where = [
-            'orphaned' => 'ref_count = 0 AND is_attached = 0',
-            'unreferenced' => 'ref_count = 0',
-            'unattached' => 'is_attached = 0',
-            'weak' => 'ref_count > 0 AND ref_count_strict = 0',
-            'referenced' => 'ref_count > 0',
-            'all' => '1=1',
-        ];
-        $where = $where[$view] ?? $where['orphaned'];
+        // The link carries the view, tier, decision and search on screen, so this reads the same rows as the list.
+        $query = UAMS_MRA_List_Table::build_query();
+        /** @var literal-string $where */
+        $where = $query['where'];
 
-        $this->send_csv_headers(self::csv_filename('', $view.'-'));
+        $this->send_csv_headers(self::csv_filename('', UAMS_MRA_List_Table::current_view().'-'));
 
         /** @var resource $out */
         $out = fopen('php://output', 'w');
@@ -1197,7 +1222,7 @@ class UAMS_MRA_Admin
             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
             /** @var list<array<string, string>> $rows */
             $rows = $wpdb->get_results(
-                $wpdb->prepare("SELECT * FROM %i WHERE {$where} ORDER BY bytes DESC LIMIT 500 OFFSET %d", UAMS_MRA_Store::results_table(), $offset),
+                $wpdb->prepare("SELECT * FROM %i WHERE {$where} ORDER BY bytes DESC, attachment_id DESC LIMIT 500 OFFSET %d", UAMS_MRA_Store::results_table(), ...[...$query['params'], $offset]),
                 ARRAY_A
             );
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -1298,6 +1323,11 @@ class UAMS_MRA_Admin
         $setting_text = static fn (string $key): string => (string) $settings[$key];
         $scanned = ! empty($state['finished']);
         $view = UAMS_MRA_List_Table::current_view();
+
+        // The search text is text.
+        /** @var array{s?: string} $_REQUEST */
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $search_term = isset($_REQUEST['s']) ? sanitize_text_field(wp_unslash($_REQUEST['s'])) : '';
 
         $triage = $scanned ? UAMS_MRA_Triage::counts(UAMS_MRA_List_Table::where_for_view($view)) : [];
 
@@ -1458,23 +1488,36 @@ class UAMS_MRA_Admin
 					</label>
 				</p>
 
-				<?php if ($triage !== []) { ?>
-					<p class="uams-mra-marked"<?php echo $triage['disp']['delete'] > 0 ? '' : ' hidden'; ?>>
+				<?php
+                if ($triage !== []) {
+                    // The button deletes every marked file in the library, so its number does not follow the view.
+                    $marked = UAMS_MRA_Triage::counts();
+                    ?>
+					<p class="uams-mra-marked"<?php echo $marked['disp']['delete'] > 0 ? '' : ' hidden'; ?>>
 						<button type="submit" name="uams_mra_delete_marked" value="1" id="uams-mra-delete-marked" class="button button-secondary">
 							<?php
                     /* translators: 1: number of files, 2: disk space. */
-                    echo esc_html(sprintf(__('Delete the %1$s files marked Delete (%2$s)', 'uams-mra'), number_format_i18n($triage['disp']['delete']), size_format($triage['delete_bytes'], 1)));
-				    ?>
+                    echo esc_html(sprintf(__('Delete the %1$s files marked Delete (%2$s)', 'uams-mra'), number_format_i18n($marked['disp']['delete']), size_format($marked['delete_bytes'], 1)));
+                    ?>
 						</button>
 						<span class="uams-mra-muted">
-							<?php esc_html_e('Acts on every file marked Delete, not on the checkboxes above.', 'uams-mra'); ?>
+							<?php esc_html_e('Acts on every file marked Delete in the whole library, not only the files listed here, and not on the checkboxes above.', 'uams-mra'); ?>
 						</span>
 					</p>
 				<?php } ?>
 			</form>
 
+			<?php
+            $export_url = admin_url('admin-post.php?'.http_build_query([
+                'action' => 'uams_mra_export',
+                'view' => $view,
+                'tier' => UAMS_MRA_List_Table::current_tier(),
+                'disp' => UAMS_MRA_List_Table::current_disposition(),
+                's' => $search_term,
+            ]));
+        ?>
 			<p>
-				<a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uams_mra_export&view='.$view), 'uams_mra_export')); ?>">
+				<a class="button" href="<?php echo esc_url(wp_nonce_url($export_url, 'uams_mra_export')); ?>">
 					<?php esc_html_e('Download this list as CSV', 'uams-mra'); ?>
 				</a>
 			</p>
@@ -1492,19 +1535,19 @@ class UAMS_MRA_Admin
 						<input type="hidden" name="view" value="<?php echo esc_attr($view); ?>" />
 						<input type="hidden" name="tier" value="<?php echo esc_attr(UAMS_MRA_List_Table::current_tier()); ?>" />
 						<input type="hidden" name="disp" value="<?php echo esc_attr(UAMS_MRA_List_Table::current_disposition()); ?>" />
-						<?php
-				        // The search text is text.
-				        /** @var array{s?: string} $_REQUEST */
-				        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-				        $search_term = isset($_REQUEST['s']) ? sanitize_text_field(wp_unslash($_REQUEST['s'])) : '';
-			    ?>
 						<input type="hidden" name="s" value="<?php echo esc_attr($search_term); ?>" />
 
 						<h3><?php esc_html_e('Everything matching this filter', 'uams-mra'); ?></h3>
 						<p class="uams-mra-muted">
 							<?php
-			        /* translators: %s: number of files. */
-			        echo esc_html(sprintf(__('All %s files currently filtered, not just the ones on this page.', 'uams-mra'), number_format_i18n($table->get_pagination_arg('total_items'))));
+                    $filtered = $table->get_pagination_arg('total_items');
+			    echo esc_html(
+			        $filtered > UAMS_MRA_Selection::MAX
+			            /* translators: 1: most files one selection holds, 2: number of files. */
+			            ? sprintf(__('The %1$s largest of the %2$s files currently filtered. One selection holds no more than that.', 'uams-mra'), number_format_i18n(UAMS_MRA_Selection::MAX), number_format_i18n($filtered))
+			            /* translators: %s: number of files. */
+			            : sprintf(__('All %s files currently filtered, not just the ones on this page.', 'uams-mra'), number_format_i18n($filtered))
+			    );
 			    ?>
 						</p>
 						<button type="submit" name="uams_mra_select_filter" value="1" class="button button-primary">

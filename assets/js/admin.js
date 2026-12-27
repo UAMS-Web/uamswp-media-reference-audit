@@ -232,6 +232,8 @@
 		var archiveText = document.getElementById( 'uams-mra-archive-text' );
 		var archiveParts = document.getElementById( 'uams-mra-archive-parts' );
 		var archiveBar = archivePanel ? archivePanel.querySelector( '.uams-mra-bar span' ) : null;
+		// The note about the archive the page was loaded with, which a rebuild replaces.
+		var archiveLeftOut = document.querySelector( '.uams-mra-left-out' );
 
 		var archivePost = function ( action ) {
 			var body = new FormData();
@@ -296,6 +298,7 @@
 			archiveButton.disabled = true;
 			if ( archivePanel ) { archivePanel.hidden = false; }
 			if ( archiveParts ) { archiveParts.innerHTML = ''; }
+			if ( archiveLeftOut ) { archiveLeftOut.hidden = true; }
 
 			archivePost( 'uams_mra_archive_start' ).then( function ( response ) {
 				if ( ! response || ! response.success ) {

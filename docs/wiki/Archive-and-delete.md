@@ -12,6 +12,10 @@ Gather a set two ways, both under **Archive and delete** on the results screen:
   audit spreadsheet rather than out of this plugin. Entries that match nothing
   are reported back rather than quietly dropped.
 
+One selection holds at most 5,000 files. A filter that matches more gives the
+5,000 largest, and a longer pasted list gives the first 5,000 it matched; the
+review screen says when that happened.
+
 Either way you land on a review screen: one list, with each file's tier,
 decision, note, reference count, and size, plus totals for how many are still
 referenced or still attached. Nothing happens until you act on it.
@@ -29,6 +33,10 @@ folder name, an `.htaccess` deny, and a capability check on the download itself,
 they are never served directly. They are deleted automatically after a day, when
 the plugin is deactivated, or when you click **Discard this archive**. Adjust the
 sizes with `uams_mra_archive_part_bytes` and `uams_mra_archive_step_budget`.
+
+A file that cannot be read is left out of the zip. The progress line and the
+**Archive** panel say how many were left out. Check that before deleting: the
+archive cannot bring those files back.
 
 Hosts without the PHP `zip` extension get a clear warning on the review screen
 instead of a broken button; deletion still works, but take your own backup.
