@@ -3,7 +3,8 @@ description: Install PHP (8.4 by default), restore the Composer cache, and insta
 
 # The `code-quality` skill's `templates/setup-action.yml`, with one addition: the `integration` input and its
 # install step, because the Integration suite has its own Composer setup (WordPress supports PHPUnit 9 only).
-# The cache key reads that setup's lock file too, for the same reason.
+# The cache key reads that setup's lock file too, for the same reason. The `coverage` and `extensions`
+# descriptions are worded for this repository; their defaults are the template's.
 
 inputs:
   php-version:
@@ -15,11 +16,11 @@ inputs:
     required: false
     default: 'false'
   coverage:
-    description: The coverage driver to install, as shivammathur/setup-php names it. `none` for every job except the one that runs mutation testing, which passes `pcov`.
+    description: The coverage driver to install, as shivammathur/setup-php names it. No job here passes one: the shared chain's mutation jobs install PCOV in a step of their own.
     required: false
     default: none
   extensions:
-    description: The PHP extensions to enable, as shivammathur/setup-php names them, separated by commas. The default is the set a Windows leg is missing and a locked package requires (`fileinfo`, `gd`, `zip`); a Linux or macOS runner already has them. Add one a package needs by listing it after these, as in `fileinfo, gd, zip, intl`.
+    description: The PHP extensions to enable, as shivammathur/setup-php names them, separated by commas. The default is the shared template's set, for Windows legs, which lack them; of the three, a locked package here requires only `zip`. Add one a package needs by listing it after these, as in `fileinfo, gd, zip, intl`.
     required: false
     default: fileinfo, gd, zip
 

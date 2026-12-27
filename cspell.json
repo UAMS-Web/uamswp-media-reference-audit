@@ -16,9 +16,9 @@
     "dictionaries": ["project-words"],
     "overrides": [
         {
-            // Identifier fragments, error codes and MIME subtypes that code uses and prose does not.
+            // WordPress names, identifier fragments, error codes and MIME subtypes that code uses and prose does not.
             "filename": ["includes/**", "tests/**"],
-            "words": ["amsmra", "fetchfailed", "msword", "onlydir", "pagenum", "postid", "presentationml", "toobig", "wordprocessingml"]
+            "words": ["amsmra", "fetchfailed", "msword", "onlydir", "pagenum", "postid", "presentationml", "tablenav", "toobig", "umeta", "unslashed", "unslashes", "widefat", "wordprocessingml"]
         },
         {
             // Names, markup and made-up strings in test fixtures. The words starting with `n` or `x` are what

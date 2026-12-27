@@ -564,7 +564,6 @@ swappability
 symfony
 symfony's
 szepeviktor
-tablenav
 tablepress
 targetless
 tasklist
@@ -605,7 +604,6 @@ uasys
 ueberdosis
 ugrep
 Ultracode
-umeta
 uncast
 uncompilable
 uncomputed
@@ -633,8 +631,6 @@ unserialized
 unserializes
 unsets
 unslash
-unslashed
-unslashes
 unstarted
 unstored
 unstub
@@ -673,7 +669,6 @@ wcag
 webauthn
 webonyx
 webp
-widefat
 wistia
 womenscenter
 worklist
