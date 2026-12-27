@@ -991,11 +991,11 @@ class UAMS_MRA_Scanner
             return [];
         }
 
-        // The list keys are never read.
-        // @pest-mutate-ignore:UnwrapArrayValues
-        $parents = array_values(array_unique($parents));
+        $parents = array_unique($parents);
         // Only the number of placeholders matters, because the start index of the filled array is dropped when the list is joined.
+        // owner: @joshdaugherty, review: 2027-01-26
         // @pest-mutate-ignore:IncrementInteger
+        // owner: @joshdaugherty, review: 2027-01-26
         // @pest-mutate-ignore:DecrementInteger
         /** @var literal-string $placeholders */
         $placeholders = implode(',', array_fill(0, count($parents), '%d'));
@@ -1008,6 +1008,7 @@ class UAMS_MRA_Scanner
         $statuses = [];
         foreach ($parent_rows as $parent_row) {
             // An array key reads a numeric string as the same integer.
+            // owner: @joshdaugherty, review: 2027-01-26
             // @pest-mutate-ignore:RemoveIntegerCast
             $statuses[(int) $parent_row->ID] = $parent_row->post_status;
         }
