@@ -1,12 +1,12 @@
 {
-    "_hash": "055c3bf0c81acc9eee1fb9fa439f71769b3f415d811af3b97a3c128731b25a48",
+    "_hash": "aaa421bb39393210141e821ff4fa723e4260fa883f3a0d94956581c4c8378b63",
     "patches": {
         "pestphp/pest-plugin-mutate": [
             {
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Launch each mutant child process so a run cannot score every mutant killed without executing one (temporary; see #2322)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-mutant-process-launch.patch",
-                "sha256": "7a6c762ea7a0eaf0043f251a76fec8bb48f2bf6dd062e684a989b592e670ebbc",
+                "sha256": "d57a0806924a7a9d8c3513d4170d71efe043b561facc8044cdb6bc16642e58f3",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -16,7 +16,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Stop three silent @pest-mutate-ignore parsing defects suppressing nothing or the wrong set (temporary; see #2327)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-annotation-parsing.patch",
-                "sha256": "6e0994c0bfa9a637a90efccfb14b3c37831b76bd39d57f826ac18aeaf2a57915",
+                "sha256": "330d24dc1c11ae910eb928919be5766bf83684bd6fc5a867fe7a7d1c3ede98c7",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -26,7 +26,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Let a mutant child on Windows run its tests and write files, so its failure is a real kill (temporary; see #2524)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-windows-mutant-child.patch",
-                "sha256": "2d3d2cebd7d0d6ef642c6e1c64ddce866d018e1bdec235df57b8a00f988a6341",
+                "sha256": "aeda07cb0214121f0943b4ca75269ca032e8c7ee6459eb3c55f507dc9d9b363a",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -36,7 +36,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Drop the run's own --filter from each mutant child so a filtered run cannot score every mutant killed (temporary; see #2570)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-drop-run-filter.patch",
-                "sha256": "538ba0225a9ed22a1cb01483ddc62dffb41f2f220d4629333ba7caaf052026b7",
+                "sha256": "49b374fc45bc9d7dc188789a9511645a57dfd2753c6eed4b329cd88517976afb",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -46,7 +46,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Widen or refuse a mutant child's filter that PCRE cannot compile, or that would pass cmd.exe's command-line limit on Windows, so it cannot score a kill without running a test (temporary; see #2578, #3114)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-windows-filter-length.patch",
-                "sha256": "6490ba74c6308ae31143850356cea27bbc7bca53e22d266f5c3b3d19ed3a21b1",
+                "sha256": "e39cbd8e4a12924a9d901daff71330c766794a3c22a5e9d0fde5c32fa5bd03e6",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -56,7 +56,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Create the mutations directory, fail on a mutated source that cannot be written, and rebuild a cached mutation whose mutated file is missing, so a run cannot score mutants it never applied (temporary; see #2812)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-write-mutated-source.patch",
-                "sha256": "5519d00dce1e8bd364c28c208997e57619242f39733d04f953fba9d0708d1c62",
+                "sha256": "bdda081d59a9b1502d446b79181583a9e547122764174a7ee55ee7bef02f0f99",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -66,7 +66,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Drop the parallel runner's options (--passthru-php, --processes and the rest) from each mutant child so a parallel run given one cannot score every mutant killed (temporary; see #2926, #2947)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-drop-parallel-runner-options.patch",
-                "sha256": "b999bc57c3eb43da339e37e7781f3f1d479481dc6f82c5b388775f1083b5043c",
+                "sha256": "0f8530a336772927a24be45975f5707c063aba30da130dccdadfb208c282fec4",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -76,7 +76,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Select tests for a mutated function, method, closure or arrow function parameter default, whether a bare literal or one inside a negation, array or arithmetic expression, so it is not scored without a test running the function (temporary; see UAMS-Web/uams-2020#673)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-function-defaults.patch",
-                "sha256": "5cd74e9560ef7ccb8a8d07c67cf6bd327a2142a263500ddca594b3f035e991eb",
+                "sha256": "db124329077966609452f26cf756af87899d4bf1fd95e62e668f4528232c4ef2",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -86,7 +86,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Reject a test report that ran no tests unless the child crashed after printing a failed test, after PHPUnit named the test a fatal error ended, after a fatal error named the mutated file (code that does not compile), after PHP's time limit ended it, after the hard memory limit ended it, after Windows reported a stack overflow (exit -1073741571), or after the code's own exit ended it while a test was running (PHPUnit's events log shows a test prepared and not finished), so a child that ran no test cannot be scored killed and a crashing mutant does not abort the run, and drop the run's own `--log-junit` from each child, which Pest refuses beside the child's own (temporary; see UAMS-Web/UAMSWP-Logo-List#82, UAMS-Web/patches-pest-plugin-mutate#27, #34, #40, #41, #45, #58, #60, #64)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-no-test-check.patch",
-                "sha256": "26b64569bb60311de270ddcb0864f190270c5e5ef9151034eb2b0e2843e30b1d",
+                "sha256": "c746bce0180d6269b807b027730f0b79824ca73555f0611ab1c69385b12aca30",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -96,7 +96,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Map a class constant mutant to the tests covering its containing class, and generate it under `--covered-only` when any line of that class is covered, since a constant initializer has no executable coverage line (temporary; see UAMS-Web/patches-pest-plugin-mutate#47)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-class-constant-coverage.patch",
-                "sha256": "41e2a9a08fea1fc98c86f962d09f4096940d357a11985f5a0576aa281a1f4e4f",
+                "sha256": "667d059d1bcf155eb58faeb289557605fc6b3a6c82081f14b94bb759173dda55",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -116,7 +116,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Size a mutant child's time limit from the serial work the initial suite stands for, so a --parallel run cannot score a mutant a timeout that no test caused (temporary; see UAMS-Web/patches-pest-plugin-mutate#2)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-mutant-timeout.patch",
-                "sha256": "ff9e004e545e2b93cb051af4dafe109cb3427869d1294543aec06a26bac7c2b1",
+                "sha256": "45df1fbe9f184bcd1d030d0a10a1f03abdff1271fe7adb09bbb1e44c226b4554",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -126,7 +126,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Keep Patchwork in front of the mutation stream wrapper after a pass-through read, so a function a test mocks is still redefined in a mutant child that logs to junit (temporary; see UAMS-Web/patches-pest-plugin-mutate#31)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-stream-wrapper-patchwork.patch",
-                "sha256": "c4e064cf26f7f9daaa21f06b0f71c68993faa178813672188562cc54b7bf6827",
+                "sha256": "938666c12a7c3de1880327291410fa8edaef64f6cf1ad6e00c1391e55a834527",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -136,7 +136,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Run a mutant child again when it times out once, and score a timeout only when the second attempt times out too and a third run without the mutation finishes inside the limit; a mutant that a slow covering test file overruns is scored untested, so a transient slowdown cannot keep --min=100 out of reach and a slow file cannot score a mutant caught (temporary; see UAMS-Web/patches-pest-plugin-mutate#30, #56)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-mutant-timeout-retry.patch",
-                "sha256": "be65ef2daddcc5f484fe00706c00d239255fcafde2592372f990c6ce97155910",
+                "sha256": "d07efba700a97ed440390f3541f83b989642af83bd51fdc4db2231e21d321cd5",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -146,7 +146,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Report an existing file that cannot be read as present from the mutation stream wrapper's url_stat(), so code that reads it behind an is_file() or file_exists() check reaches the read in a mutant child (temporary; see UAMS-Web/patches-pest-plugin-mutate#52)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-url-stat-unreadable.patch",
-                "sha256": "c1b7d142cfe2f37d78e898021e22bb60d499ab825fd15be09c968c1b0866186a",
+                "sha256": "7c67cf5b4641d2615a5ffdd31868e98a227bb0f75bcfe724f2f260e1f9a29a05",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -156,7 +156,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Start the mutation stream wrapper in an isolated PHPUnit child, which has no Pest kernel and so never runs `Mutate::boot()`, so an isolated test sees the mutated source (temporary; see UAMS-Web/UAMSWP-Logo-List#82). Split from the no-test check in UAMS-Web/patches-pest-plugin-mutate#92, so each is reported and retired on its own",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-isolated-process-activation.patch",
-                "sha256": "6385e28a75d8872e5c24b92de14e0970cbfd39d75e2849e99a5fd6384b828828",
+                "sha256": "3e3235695896b0930ead2b1a9ce5198cbae10be91c828a77234262acba947029",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -166,7 +166,17 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Let a mutation run load the coverage report named by PEST_MUTATE_COVERAGE_REPORT instead of running the whole suite to produce one, and leave that report in place so another run can load it; a report that does not exist or cannot be loaded fails the run naming its path, and PEST_MUTATE_SUITE_SECONDS gives the mutant time limit the suite duration the skipped run did not measure (temporary; see UAMS-Web/patches-pest-plugin-mutate#138)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-coverage-report.patch",
-                "sha256": "0622ff46f9ebca2cd8edb8dc80fa37b9e304f6958a50c358902b2a12035ec3c6",
+                "sha256": "b75d33b8715e3f5028a23be70992670b5248466c579f236d5793b8c33295f3e1",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:patches.json"
+                }
+            },
+            {
+                "package": "pestphp/pest-plugin-mutate",
+                "description": "Render the unchanged original once per file contents in Mutation::create() instead of once per mutant, so generating the mutants of a large file no longer parses and pretty-prints that file again for every one of them; the mutants, their ids and their diffs are unchanged (temporary; see UAMS-Web/patches-pest-plugin-mutate#240)",
+                "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-render-original-once.patch",
+                "sha256": "25862d231b85a897448a6a36f88d58f53924072cbb26a39c84c23d8dfce9624e",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
