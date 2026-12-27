@@ -1819,7 +1819,7 @@ final class ScannerStepsTest extends IntegrationTestCase
     private function answeredFrom(string $address, array $before, string $body = '<p>page</p>'): array
     {
         $raw = $this->libraryAnswer($address);
-        $raw->history = array_map(fn (string $url): Response => $this->libraryAnswer($url), $before);
+        $raw->history = array_map($this->libraryAnswer(...), $before);
 
         return array_merge($this->reply(200, $body), ['http_response' => new WP_HTTP_Requests_Response($raw)]);
     }
