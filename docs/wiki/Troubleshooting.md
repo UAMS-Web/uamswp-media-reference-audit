@@ -1,10 +1,17 @@
 # Troubleshooting
 
+- [The scan stopped and names a table](#the-scan-stopped-and-names-a-table)
 - [A file I can see on a page reports as unreferenced](#a-file-i-can-see-on-a-page-reports-as-unreferenced)
 - [A file shows as in use and I expected it to be unused](#a-file-shows-as-in-use-and-i-expected-it-to-be-unused)
 - [The page check says a file is absent but it is on the page](#the-page-check-says-a-file-is-absent-but-it-is-on-the-page)
 - [The Build archive button is replaced by a warning](#the-build-archive-button-is-replaced-by-a-warning)
 - [Delete skipped a file](#delete-skipped-a-file)
+
+## The scan stopped and names a table
+
+**Cause:** the database refused a read or a write. The scan tries the batch three times, then stops and shows the table and the database's own error. It stops because going on would list files that are in use as unreferenced.
+
+**Fix:** do not delete anything from the results of a stopped scan. Resolve the database error with the host, then start a new scan. A stopped scan does not resume.
 
 ## A file I can see on a page reports as unreferenced
 
