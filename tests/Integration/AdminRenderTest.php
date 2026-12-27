@@ -766,15 +766,21 @@ final class AdminRenderTest extends IntegrationTestCase
         [$orphan, , $referenced] = $this->library();
         UAMS_MRA_Triage::set($referenced, 'delete', '');
 
-        // Nothing in this view is marked, and the button still deletes the marked file.
+        // Nothing in this view is marked, and the button still covers the marked file.
         $this->get(['view' => 'orphaned']);
         $html = $this->main();
         $this->assertStringContainsString('<p class="uams-mra-marked">', $html);
         $this->assertStringContainsString('Delete the 1 files marked Delete ('.size_format(4000, 1).')', $this->text($html));
+        $this->assertStringContainsString('<span id="uams-mra-marked-kept">Marked files that still have references: 1. They are kept unless the box above is ticked.</span>', $html);
 
         UAMS_MRA_Triage::set($orphan, 'delete', '');
-        $this->assertStringContainsString('Delete the 2 files marked Delete ('.size_format(5000, 1).')', $this->text($this->main()));
+        $both = $this->main();
+        $this->assertStringContainsString('Delete the 2 files marked Delete ('.size_format(5000, 1).')', $this->text($both));
+        $this->assertStringContainsString('Marked files that still have references: 1.', $both);
         $this->assertCount(2, UAMS_MRA_Triage::ids_marked('delete'));
+
+        UAMS_MRA_Triage::set($referenced, '', '');
+        $this->assertStringContainsString('<span id="uams-mra-marked-kept"></span>', $this->main());
     }
 
     public function test_the_marked_files_button_is_absent_when_there_are_no_triage_counts(): void

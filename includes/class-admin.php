@@ -268,6 +268,23 @@ class UAMS_MRA_Admin
     }
 
     /**
+     * How many of the marked files the delete button keeps, for the note beside it.
+     *
+     * @return string Empty when no marked file has references.
+     */
+    protected static function marked_kept_note(): string
+    {
+        $kept = UAMS_MRA_Triage::counts('ref_count > 0')['disp']['delete'];
+
+        if ($kept === 0) {
+            return '';
+        }
+
+        /* translators: %s: number of files. */
+        return sprintf(__('Marked files that still have references: %s. They are kept unless the box above is ticked.', 'uams-mra'), number_format_i18n($kept));
+    }
+
+    /**
      * Permanently delete attachments, honouring the reference guard.
      *
      * @param  array  $ids  Attachment IDs.
@@ -1012,6 +1029,7 @@ class UAMS_MRA_Admin
                     number_format_i18n($counts['disp']['delete']),
                     size_format($counts['delete_bytes'], 1)
                 ),
+                'keptNote' => self::marked_kept_note(),
             ]
         );
     }
@@ -1490,7 +1508,7 @@ class UAMS_MRA_Admin
 
 				<?php
                 if ($triage !== []) {
-                    // The button deletes every marked file in the library, so its number does not follow the view.
+                    // The button acts on every marked file in the library, so its number does not follow the view.
                     $marked = UAMS_MRA_Triage::counts();
                     ?>
 					<p class="uams-mra-marked"<?php echo $marked['disp']['delete'] > 0 ? '' : ' hidden'; ?>>
@@ -1502,6 +1520,7 @@ class UAMS_MRA_Admin
 						</button>
 						<span class="uams-mra-muted">
 							<?php esc_html_e('Acts on every file marked Delete in the whole library, not only the files listed here, and not on the checkboxes above.', 'uams-mra'); ?>
+							<span id="uams-mra-marked-kept"><?php echo esc_html(self::marked_kept_note()); ?></span>
 						</span>
 					</p>
 				<?php } ?>

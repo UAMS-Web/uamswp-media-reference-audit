@@ -1594,6 +1594,23 @@ final class AdminRequestsTest extends IntegrationTestCase
         $this->assertSame(['d' => 'delete', 'n' => 'owner left'], UAMS_MRA_Triage::get($one));
     }
 
+    public function test_triage_answers_with_the_number_of_marked_files_that_are_kept(): void
+    {
+        $used = $this->attachment('used.pdf');
+        $unused = $this->attachment('unused.pdf');
+        $this->seedResult($used, ['ref_count' => 1]);
+        $this->seedResult($unused, ['ref_count' => 0]);
+        $notes = [];
+
+        foreach ([[$unused, 'delete'], [$used, 'delete'], [$used, 'keep']] as [$id, $mark]) {
+            /** @var array{keptNote: string} $data */
+            $data = $this->ajax('ajax_triage', 'uams_mra_triage', ['id' => (string) $id, 'd' => $mark])['data'];
+            $notes[] = $data['keptNote'];
+        }
+
+        $this->assertSame(['', 'Marked files that still have references: 1. They are kept unless the box above is ticked.', ''], $notes);
+    }
+
     public function test_triage_with_no_mark_or_note_clears_what_was_stored(): void
     {
         $id = $this->attachment('one.pdf');

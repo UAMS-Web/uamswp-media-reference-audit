@@ -29,8 +29,9 @@ Filter by tier and by decision (including **Undecided**) to work the list down.
 When you are ready, **Delete the N files marked Delete** acts on the marks
 rather than the checkboxes, so the triage is the work queue, not a document you
 transcribe from. It covers every marked file in the library, whichever filter is
-selected, and N is that number. The reference guard still applies: a file with recorded
-references is skipped unless you tick the override box.
+selected, and N is that number. The reference guard still applies: a marked file
+with recorded references is kept unless you tick the override box, and the text
+beside the button says how many of the N that is.
 
 **Download this list as CSV** holds every file the list shows, on all its pages:
 the view, tier, decision and search all apply. The export carries `page_check`,

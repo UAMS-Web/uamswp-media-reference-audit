@@ -154,8 +154,10 @@
 				window.setTimeout( function () { state.textContent = ''; }, 1600 );
 			}
 
-			// Keep the standing delete button honest about how many files it covers.
+			// Keep the standing delete button honest about how many files it covers and keeps.
 			var marked = document.getElementById( 'uams-mra-delete-marked' );
+			var kept = document.getElementById( 'uams-mra-marked-kept' );
+			if ( kept && json.data ) { kept.textContent = json.data.keptNote || ''; }
 			if ( marked && json.data && json.data.deleteLabel ) {
 				if ( json.data.counts.disp.delete > 0 ) {
 					marked.textContent = json.data.deleteLabel;
