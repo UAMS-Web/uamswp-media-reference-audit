@@ -1640,7 +1640,7 @@ class UAMS_MRA_Scanner
                 'source_type' => $source_type,
                 'source_id' => $source_id,
                 // The row to write back to, and the key inside it. source_id
-                // names the object a person would recognise; these two name the
+                // names the object a person would recognize; these two name the
                 // exact row, which is what a rewrite has to target.
                 'source_pk' => $source_pk ?: $source_id,
                 'source_key' => $source_key,

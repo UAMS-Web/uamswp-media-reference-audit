@@ -117,10 +117,11 @@ return RectorConfig::configure()
     // uninstall.php.
     ->withRootFiles()
     ->withSkip([
-        // The Integration suite's own Composer setup: its vendor/ sits inside
+        // The Integration suite's own Composer setups: their vendor/ sits inside
         // tests/, and Rector would otherwise rewrite PHPUnit 9 and its
         // dependencies.
         __DIR__.'/tests/Integration/vendor',
+        __DIR__.'/tests/IntegrationFloor/vendor',
         ...$neverRules,
         ...($isSweepProfile ? [] : $sweepOnlyRules),
     ])

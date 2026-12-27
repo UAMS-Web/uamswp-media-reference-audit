@@ -14,7 +14,19 @@
         }
     ],
     "dictionaries": ["project-words"],
-    "overrides": [],
+    "overrides": [
+        {
+            // WordPress names, identifier fragments, error codes and MIME subtypes that code uses and prose does not.
+            "filename": ["includes/**", "tests/**"],
+            "words": ["amsmra", "fetchfailed", "msword", "onlydir", "pagenum", "postid", "presentationml", "tablenav", "toobig", "umeta", "unslashed", "unslashes", "widefat", "wordprocessingml"]
+        },
+        {
+            // Names, markup and made-up strings in test fixtures. The words starting with `n` or `x` are what
+            // cspell reads after an escape or a joined prefix.
+            "filename": "tests/**",
+            "words": ["alignnone", "alikes", "attachmentid", "bidsa", "hookname", "mysites", "nofile", "nxplain", "paids", "postarr", "sizeless", "subsubsub", "unref", "unscanned", "unschedules", "wxyz", "xcontent", "xlook", "xplain", "xsite", "xtransient", "xvideo"]
+        }
+    ],
     // scripts/spell.mjs reads files with --dot so .github/ and .githooks/ are checked, which also makes
     // every other dot-path reachable. Each exclusion below is deliberate.
     // .claude/, .agents/ and .cursor/ hold the files the sync writes: their spelling is checked at
@@ -27,6 +39,9 @@
         ".cursor/**",
         "node_modules/**",
         "vendor/**",
+        "tests/Integration/vendor/**",
+        "tests/IntegrationFloor/vendor/**",
+        ".phpstan/**",
         "public/build/**",
         "public/vendor/**",
         "build/**",

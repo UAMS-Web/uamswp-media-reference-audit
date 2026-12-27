@@ -240,7 +240,7 @@ class UAMS_MRA_Index
      *
      * Same matching as resolve_paths(), but the caller gets to see which
      * candidate produced which attachments. The render step needs that to say
-     * *where* a file it recognised was being served from.
+     * *where* a file it recognized was being served from.
      *
      * @param  array  $candidates  Raw path or URL fragments.
      * @param  array<int, string>  $candidates

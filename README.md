@@ -30,7 +30,7 @@ Read this before you delete anything.
 4. **Object-cached or offloaded media.** If a plugin rewrites upload URLs to a path this plugin does not know, add that path under Scan settings > Extra upload paths.
 5. **Anything added after the last scan.** Results are a snapshot. Rescan before deleting.
 
-Basename matching is deliberately conservative. If two attachments share a filename, both are marked referenced when either is found. Overcounting usage is safer than deleting a live file.
+Basename matching is deliberately conservative. If two attachments share a filename, both are marked referenced when either is found. Counting too many uses is safer than deleting a live file.
 
 ## Deleting
 
@@ -142,3 +142,17 @@ composer test:integration
 ```
 
 It needs a WordPress core tree and a test database that nothing else uses; `tests/Integration/wp-tests-config.php` lists the `WP_TESTS_*` environment variables. `composer test` runs both suites, each in its own process.
+
+CI also runs the Integration suite on the oldest versions the plugin supports, PHP 8.2 and WordPress 6.8. That run has its own Composer setup in `tests/IntegrationFloor`. To repeat it, use PHP 8.2 and point `WP_TESTS_ABSPATH` at a WordPress 6.8 tree:
+
+```bash
+composer setup:integration:floor
+composer test:integration:floor
+```
+
+Spelling is checked with `cspell`, which needs Node.js 22.18 or later:
+
+```bash
+npm ci
+npm run spell
+```

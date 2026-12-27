@@ -43,10 +43,15 @@ final class RecordedWpCli
     }
 }
 
+/**
+ * Stands in for core's list table. A class of its own, because PHP 8.2 cannot alias a built-in class, and not final, because the plugin extends it.
+ */
+class EmptyListTable {}
+
 $wpCli = 'WP_CLI';
 $listTable = 'WP_List_Table';
 class_alias(RecordedWpCli::class, $wpCli);
-class_alias(stdClass::class, $listTable);
+class_alias(EmptyListTable::class, $listTable);
 
 function get_file_data(string $file, array $headers): array
 {

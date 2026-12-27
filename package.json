@@ -1,0 +1,11 @@
+{
+    "name": "uamswp-media-reference-audit",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "spell": "node scripts/spell.mjs"
+    },
+    "devDependencies": {
+        "cspell": "^10.7.0"
+    }
+}
