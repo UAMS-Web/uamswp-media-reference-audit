@@ -397,6 +397,7 @@ class UAMS_MRA_Archive
         foreach ([get_attached_file($id), wp_get_original_image_path($id)] as $path) {
             if ($path && file_exists($path)) {
                 // The file exists, so `filesize()` returns an integer already.
+                // owner: @joshdaugherty, review: 2027-01-26
                 // @pest-mutate-ignore:RemoveIntegerCast
                 $files[$path] = (int) filesize($path);
             }
