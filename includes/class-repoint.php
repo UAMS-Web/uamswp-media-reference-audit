@@ -26,7 +26,7 @@ defined('ABSPATH') || exit;
 /**
  * Plans and applies URL repointing.
  *
- * @phpstan-type RepointGroup array{url: string, hashes: list<string>}
+ * @phpstan-type RepointGroup array{url: string, hashes: list<string>, fallback?: string}
  * @phpstan-type RepointJob array{phase: string, total: int, done: int, applied: int, failed: int, skipped: int, message: string, updated?: int, resized?: int, queue?: list<RepointGroup>}
  * @phpstan-type RepointApplyJob array{phase: string, total: int, done: int, applied: int, failed: int, skipped: int, message: string, updated?: int, resized: int}
  * @phpstan-type RepointSideloadJob array{phase: string, total: int, done: int, applied: int, failed: int, skipped: int, message: string, updated?: int, queue: list<RepointGroup>}
@@ -757,6 +757,10 @@ class UAMS_MRA_Repoint
      * library for one image. One original comes over, WordPress regenerates the
      * sizes, and all three URLs are pointed at it.
      *
+     * The scheme does not tell two files apart either. A file stored under both
+     * `http` and `https` is one entry, fetched over `https`, with the other
+     * address kept as the fallback for a host whose certificate no longer works.
+     *
      * @return RepointSideloadJob Job.
      */
     public static function start_sideload(): array
@@ -778,19 +782,26 @@ class UAMS_MRA_Repoint
         /** @var list<object{url_hash: string, url: string}> $rows */
         $rows = $wpdb->get_results($wpdb->prepare("SELECT url_hash, url FROM %i WHERE verdict = 'nolocal' AND applied = 0 GROUP BY url_hash, url", $t));
 
-        $groups = [];
+        $addresses = [];
+        $hashes = [];
 
         foreach ($rows as $row) {
             $original = self::original_url($row->url);
+            // preg_replace() returns null only on a regex engine failure, and an array key reads null as the empty string, so the cast changes nothing.
+            // @pest-mutate-ignore:RemoveStringCast
+            $file = (string) preg_replace('#^https?://#i', '', $original);
 
-            $groups[$original] ??= ['url' => $original];
-
-            $groups[$original]['hashes'][] = $row->url_hash;
+            $addresses[$file][$original] = $original;
+            $hashes[$file][] = $row->url_hash;
         }
 
-        // The sort below renumbers the list, so the keys dropped here are not seen.
-        // @pest-mutate-ignore:UnwrapArrayValues
-        $queue = array_values($groups);
+        $queue = [];
+
+        foreach ($addresses as $file => $urls) {
+            // In reverse order `https` comes before `http`.
+            rsort($urls);
+            $queue[] = ['url' => $urls[0], 'hashes' => $hashes[$file], 'fallback' => $urls[1] ?? ''];
+        }
 
         // Documents first, images last. Only an image sends WordPress off to
         // build thumbnails, which is where a big file exhausts PHP's memory. If
@@ -818,7 +829,7 @@ class UAMS_MRA_Repoint
         $job = [
             'phase' => 'sideload',
             'queue' => $queue,
-            'total' => count($groups),
+            'total' => count($queue),
             'done' => 0,
             'applied' => 0,
             'failed' => 0,
@@ -905,6 +916,13 @@ class UAMS_MRA_Repoint
 
             try {
                 $result = self::sideload_one($group['url'], $budget - (microtime(true) - $started));
+
+                // A job stored by an older version has no fallback.
+                $fallback = $group['fallback'] ?? '';
+
+                if ($fallback !== '' && is_wp_error($result) && $result->get_error_code() === 'fetchfailed') {
+                    $result = self::sideload_one($fallback, $budget - (microtime(true) - $started));
+                }
             } catch (Throwable $e) {
                 // One unreadable file must not take the whole run down with it.
                 $result = new WP_Error('fetchfailed', $e->getMessage());
@@ -1146,8 +1164,8 @@ class UAMS_MRA_Repoint
      *
      * The first published post whose content shows it, which is what the media
      * library would have recorded had someone uploaded it from that page. Zero
-     * when only a custom field or an option refers to it, since inventing a
-     * parent would be a claim about provenance nothing supports.
+     * when only a draft, a custom field or an option refers to it, since inventing
+     * a parent would be a claim about provenance nothing supports.
      *
      * @param  string  $url  Original URL.
      */
@@ -1159,10 +1177,12 @@ class UAMS_MRA_Repoint
 
         $parent = $wpdb->get_var(
             $wpdb->prepare(
-                "SELECT source_id FROM %i
-				 WHERE base_norm = %s AND source_type = 'content'
-				 ORDER BY source_id ASC LIMIT 1",
+                "SELECT o.source_id FROM %i o
+				 INNER JOIN %i p ON p.ID = o.source_id AND p.post_status = 'publish'
+				 WHERE o.base_norm = %s AND o.source_type = 'content'
+				 ORDER BY o.source_id ASC LIMIT 1",
                 $t,
+                $wpdb->posts,
                 UAMS_MRA_Index::normalize($url)[1]
             )
         );
