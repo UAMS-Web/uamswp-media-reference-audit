@@ -16,9 +16,9 @@
  *
  * Only the originals go in, not the generated sizes: WordPress can rebuild
  * those, and on a library that is mostly PDFs and video they would be dead
- * weight. An image WordPress scaled down has two originals, the `-scaled` file
- * and the upload it was made from, and deleting the attachment removes both. The
- * manifest carries what a restore needs.
+ * weight. An image WordPress scaled down, turned upright or converted has two
+ * originals, the copy the site uses and the upload it was made from, and deleting
+ * the attachment removes both. The manifest carries what a restore needs.
  */
 defined('ABSPATH') || exit;
 
@@ -382,9 +382,9 @@ class UAMS_MRA_Archive
     /**
      * The files of an attachment that WordPress cannot rebuild, with their sizes.
      *
-     * The attached file, and for an image above the size threshold the upload
-     * that its `-scaled` copy was made from. A file that is not on disk is left
-     * out, so an attachment with neither has none.
+     * The attached file, and for an image that WordPress scaled down, turned
+     * upright or converted, the upload it was made from. A file that is not on
+     * disk is left out, so an attachment with neither has none.
      *
      * @param  int  $id  Attachment ID.
      * @return array<string, int> Absolute path => bytes.
@@ -393,7 +393,7 @@ class UAMS_MRA_Archive
     {
         $files = [];
 
-        // Without a `-scaled` copy both are the same path, so the file is listed once.
+        // Where WordPress made no such copy both are the same path, so the file is listed once.
         foreach ([get_attached_file($id), wp_get_original_image_path($id)] as $path) {
             if ($path && file_exists($path)) {
                 // The file exists, so `filesize()` returns an integer already.

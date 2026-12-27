@@ -522,8 +522,22 @@ final class ArchiveTest extends IntegrationTestCase
         }, 10, 3);
         UAMS_MRA_Archive::start([$id, $next]);
 
-        $job = UAMS_MRA_Archive::step();
+        // `addFile()` warns as well as returning false, and PHPUnit would turn the warning into an exception.
+        $warnings = [];
+        set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+            $warnings[] = $message;
 
+            return true;
+        });
+
+        try {
+            $job = UAMS_MRA_Archive::step();
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString('addFile', $warnings[0]);
         $this->assertIsArray($job);
         $this->assertTrue($job['done']);
         $this->assertSame([$id], $job['skipped']);
