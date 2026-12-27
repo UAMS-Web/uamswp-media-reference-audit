@@ -16,7 +16,7 @@ inputs:
     required: false
     default: 'false'
   coverage:
-    description: The coverage driver to install, as shivammathur/setup-php names it. No job here passes one: the shared chain's mutation jobs install PCOV in a step of their own.
+    description: The coverage driver to install, as shivammathur/setup-php names it. No job here sets it, because the shared chain's mutation jobs install PCOV in a step of their own.
     required: false
     default: none
   extensions:
