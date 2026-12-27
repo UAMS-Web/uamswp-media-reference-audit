@@ -699,6 +699,14 @@ describe('the cells', function (): void {
     });
 
     describe('column_title', function (): void {
+        it('passes text to esc_url() when the file cannot be edited', function (): void {
+            when('get_edit_post_link')->justReturn();
+            when('esc_url')->alias(static fn (string $url): string => $url);
+
+            expect(lt_table()->column_title(lt_row()))->toContain('<strong><a href="">')
+                ->toContain('<a href="">Edit</a>');
+        });
+
         it('shows the title as an edit link, the file, the id and mime, and two row actions', function (): void {
             expect(lt_table()->column_title(lt_row()))->toBe(
                 '<strong><a href="http://x/edit/7">Hero</a></strong>'

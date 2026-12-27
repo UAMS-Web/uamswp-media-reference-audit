@@ -400,17 +400,14 @@ class UAMS_MRA_List_Table extends WP_List_Table
         $id = (int) $item['attachment_id'];
         $title = $item['title'] !== '' ? $item['title'] : __('(no title)', 'uams-mra');
 
-        // get_edit_post_link() returns null for an ID it cannot edit, and esc_url() reads null as the empty string, so the cast changes nothing.
-        // @pest-mutate-ignore:RemoveStringCast
+        // get_edit_post_link() returns null for an ID it cannot edit, and PHP 8.1 reports null reaching esc_url() as deprecated.
         $out = '<strong><a href="'.esc_url((string) get_edit_post_link($id)).'">'.esc_html($title).'</a></strong>';
         $out .= '<div class="uams-mra-file">'.esc_html($item['file']).'</div>';
         $out .= '<div class="uams-mra-meta">ID '.$id.' &middot; '.esc_html($item['mime']).'</div>';
 
-        // Equivalent: esc_url() reads false and null as the empty string, so the casts change nothing.
         $actions = [
-            // owner: @joshdaugherty, review: 2027-01-26
-            // @pest-mutate-ignore:RemoveStringCast
             'edit' => '<a href="'.esc_url((string) get_edit_post_link($id)).'">'.esc_html__('Edit', 'uams-mra').'</a>',
+            // wp_get_attachment_url() returns false when there is no file, and esc_url() reads false as the empty string, so the cast changes nothing.
             // owner: @joshdaugherty, review: 2027-01-26
             // @pest-mutate-ignore:RemoveStringCast
             'view' => '<a href="'.esc_url((string) wp_get_attachment_url($id)).'" target="_blank" rel="noopener">'.esc_html__('Open file', 'uams-mra').'</a>',
