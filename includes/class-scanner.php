@@ -1,5 +1,7 @@
 <?php
 
+use WpOrg\Requests\Response;
+
 /**
  * Batched reference scanner.
  */
@@ -1728,8 +1730,17 @@ class UAMS_MRA_Scanner
         $parts = $response;
         $answer = $parts['http_response'] ?? null;
 
-        if ($answer instanceof WP_HTTP_Requests_Response && self::page_key($answer->get_response_object()->url) !== self::page_key($url)) {
-            return null;
+        if ($answer instanceof WP_HTTP_Requests_Response) {
+            $final = $answer->get_response_object();
+            // The first request is the last entry, and there is none without a redirect. Its address is
+            // compared rather than the permalink, because the HTTP library rewrites every address it requests.
+            /** @var array<int, Response> $history */
+            $history = $final->history;
+            $first = end($history);
+
+            if ($first && self::page_key($final->url) !== self::page_key($first->url)) {
+                return null;
+            }
         }
 
         // The value is already a string here, or PHP coerces it the same way, so the cast changes nothing.
@@ -1746,20 +1757,17 @@ class UAMS_MRA_Scanner
      * the scan's own token are left out, because a site redirects between those
      * forms of one address. The query stays in: `?page_id=7` names a page.
      *
-     * @param  string  $url  Address.
+     * @param  string  $url  Address, as the HTTP library writes it.
      */
     protected static function page_key($url): string
     {
-        // preg_replace() returns null only on a regex engine failure, and the next call reads null as the empty string, so the cast changes nothing.
+        // preg_replace() returns null only on a regex engine failure, which these patterns cannot cause on an address, so the cast changes nothing.
         // @pest-mutate-ignore:RemoveStringCast
-        $key = (string) preg_replace(
-            ['/#.*$/', '#^https?://(?:www\.)?#i', '#/(?=\?|$)#'],
+        return (string) preg_replace(
+            ['/#.*$/', '#^https?://(?:www\.)?#', '#/(?=\?|$)#'],
             '',
             remove_query_arg('uams-mra-check', $url)
         );
-
-        // The HTTP library writes an escape in capitals when it follows a redirect, and a permalink holds it in small letters.
-        return rawurldecode($key);
     }
 
     /* ---------------------------------------------------------------------

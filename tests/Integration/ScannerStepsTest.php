@@ -22,6 +22,7 @@ use UamswpMediaReferenceAudit\Tests\Support\IntegrationTestCase;
 use WP_Error;
 use WP_HTTP_Requests_Response;
 use wpdb;
+use WpOrg\Requests\Iri;
 use WpOrg\Requests\Response;
 
 final class ScannerStepsTest extends IntegrationTestCase
@@ -1799,25 +1800,37 @@ final class ScannerStepsTest extends IntegrationTestCase
     }
 
     /**
+     * An answer from the HTTP library, which rewrites every address it requests.
+     */
+    private function libraryAnswer(string $address): Response
+    {
+        $answer = new Response;
+        $answer->url = (string) (new Iri($address))->uri;
+
+        return $answer;
+    }
+
+    /**
      * A 200 response as the HTTP API gives it when the page at `$address` answered.
      *
+     * @param  list<string>  $before  Addresses that redirected, the first one requested last, as the library keeps them.
      * @return array<string, mixed>
      */
-    private function answeredFrom(string $address, string $body = '<p>page</p>'): array
+    private function answeredFrom(string $address, array $before, string $body = '<p>page</p>'): array
     {
-        $raw = new Response;
-        $raw->url = $address;
+        $raw = $this->libraryAnswer($address);
+        $raw->history = array_map(fn (string $url): Response => $this->libraryAnswer($url), $before);
 
         return array_merge($this->reply(200, $body), ['http_response' => new WP_HTTP_Requests_Response($raw)]);
     }
 
     /**
-     * What a fetch of `$asked` returns when the page at `$address` answered.
+     * What a fetch of `$asked` returns when two redirects led to the page at `$address`.
      */
     private function fetchAnsweredFrom(string $asked, string $address): ?string
     {
         remove_all_filters('pre_http_request');
-        $this->serve(fn (): array => $this->answeredFrom($address));
+        $this->serve(fn (): array => $this->answeredFrom($address, ['https://site.example.edu/on-the-way/', add_query_arg('uams-mra-check', 'tok12345', $asked)]));
 
         return $this->fetch($asked);
     }
@@ -1862,12 +1875,21 @@ final class ScannerStepsTest extends IntegrationTestCase
         $this->same('<p>page</p>', $this->fetchAnsweredFrom('http://www.site.example.edu/page', 'https://site.example.edu/page/'));
         $this->same('<p>page</p>', $this->fetchAnsweredFrom('https://site.example.edu/page/?a=1', 'https://site.example.edu/page?a=1'));
         $this->same('<p>page</p>', $this->fetchAnsweredFrom('https://site.example.edu/caf%c3%a9/', 'https://www.site.example.edu/caf%C3%A9/'));
+        $this->same('<p>page</p>', $this->fetchAnsweredFrom('https://Site.Example.edu:443/page', 'https://site.example.edu/page/'));
+    }
+
+    public function test_a_page_that_did_not_redirect_is_read_however_its_address_is_written(): void
+    {
+        $this->serve(fn (): array => $this->answeredFrom('https://Site.Example.edu:443/page/?uams-mra-check=tok12345', []));
+
+        $this->same('<p>page</p>', $this->fetch('https://Site.Example.edu:443/page/'));
     }
 
     public function test_the_files_of_a_page_that_redirects_to_a_login_screen_stay_with_a_person(): void
     {
         [$parent, $files] = $this->parentWithFiles(2);
-        $this->serve(fn (): array => $this->answeredFrom(wp_login_url(), '<form>Log in</form>'));
+        $asked = (string) get_permalink($parent);
+        $this->serve(fn (): array => $this->answeredFrom(wp_login_url(), [$asked], '<form>Log in</form>'));
 
         $state = $this->scanStep($this->renderState([$parent]));
 
