@@ -8,6 +8,7 @@
     },
     "require-dev": {
         "brain/monkey": "^2.7",
+        "cweagans/composer-patches": "^2.0",
         "dealerdirect/phpcodesniffer-composer-installer": "^1.2",
         "laravel/pint": "^1.13",
         "pestphp/pest": "^5.3",
@@ -16,12 +17,14 @@
         "phpstan/phpstan": "^2.1",
         "rector/rector": "^2.5",
         "szepeviktor/phpstan-wordpress": "^2.0",
+        "uams-web/patches-pest-plugin-mutate": "^1.7.0",
         "wp-coding-standards/wpcs": "^3.4"
     },
     "config": {
         "allow-plugins": {
             "pestphp/pest-plugin": true,
-            "dealerdirect/phpcodesniffer-composer-installer": true
+            "dealerdirect/phpcodesniffer-composer-installer": true,
+            "cweagans/composer-patches": true
         },
         "platform": {
             "php": "8.4.27"
@@ -40,26 +43,43 @@
         "pint": "pint",
         "test:pint": "pint --test",
         "setup:integration": "@composer install --working-dir=tests/Integration",
+        "setup:integration:floor": "@composer install --working-dir=tests/IntegrationFloor",
         "test": [
             "@test:unit",
             "@test:integration"
         ],
         "test:unit": "pest",
+        "post-install-cmd": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php .claude/skills/upstream-patch-lifecycle/scripts/ensure-patches-applied.php"
+        ],
+        "post-update-cmd": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php .claude/skills/upstream-patch-lifecycle/scripts/ensure-patches-applied.php"
+        ],
         "mutate": [
             "Composer\\Config::disableProcessTimeout",
-            "pest tests/Unit/*Test.php --mutate --covered-only --path=includes"
+            "@php scripts/mutate.php"
         ],
         "test:integration": "@php tests/Integration/vendor/bin/phpunit --configuration tests/Integration/phpunit.xml",
+        "test:integration:floor": [
+            "@putenv UAMS_INTEGRATION_SETUP=IntegrationFloor",
+            "@php tests/IntegrationFloor/vendor/bin/phpunit --configuration tests/Integration/phpunit.xml"
+        ],
+        "test:mutation-instrument": "@php scripts/check-mutation-instrument.php",
         "test:phpcs": "phpcs",
         "lint:floor": "@php scripts/lint-floor.php"
     },
     "scripts-descriptions": {
+        "test:mutation-instrument": "Check that a mutant child can run the test files composer mutate names; the CI mutation job runs this first.",
         "stan": "Run PHPStan; installs the Integration suite's Composer setup first, because the analysis scans its WordPress test classes.",
         "setup:integration": "Install the Integration suite's own Composer setup (PHPUnit 9.6, wp-phpunit, the polyfills).",
+        "setup:integration:floor": "Install the Integration suite's floor setup (PHP 8.2 and WordPress 6.8).",
         "test": "Run both suites, each in its own process, so the Unit suite never sees WordPress.",
         "test:unit": "Run the Pest suite that needs no WordPress and no database.",
         "mutate": "Mutate the lines of includes/ that the Unit suite covers. The test files are named so each mutant child skips the directory scan that Patchwork's stream wrapper cannot do.",
         "test:integration": "Run the PHPUnit 9.6 suite that boots WordPress through wp-phpunit against the test database.",
+        "test:integration:floor": "Run the Integration suite on the floor setup. Needs PHP 8.2 or later and a WordPress 6.8 in WP_TESTS_ABSPATH.",
         "lint:floor": "Parse every shipped PHP file with the PHP named in LINT_PHP (default: php), the supported floor."
     }
 }

@@ -24,6 +24,19 @@ type, upload date, parent, alt text, decision, and note: enough to put a file
 back deliberately. Generated image sizes are left out because WordPress rebuilds
 those, and on a library of PDFs and video they would be dead weight.
 
+WordPress keeps two files for some images: the upload, and the copy the site
+uses. It makes that copy for a very large image (with `-scaled` in its name), for
+a photo it turned upright (`-rotated`), and for an image it converted to another
+format. Both files go into the archive, in the same part, each with its own line
+in the manifest under the same ID, so a part can hold more files than the number
+of items the progress line counts. To put a scaled image back at full size, use
+the file without `-scaled`.
+
+An image edited in the media library keeps the file from before its first edit,
+which **Restore image** uses. That file goes into the archive in the same way.
+Versions between the first and the last edit are left out, and deleting the image
+removes them for good.
+
 Archives live in `wp-content/uploads/uams-mra-archives/` behind an unguessable
 folder name, an `.htaccess` deny, and a capability check on the download itself,
 they are never served directly. They are deleted automatically after a day, when

@@ -14,10 +14,15 @@ size checked against the local copy, giving one of:
 | `resized` | The library has this image, but not at the same byte size | Opt-in |
 | `differs` | Same filename, different file | No |
 | `ambiguous` | More than one local attachment shares the filename | No |
+| `missing` | The library lists the file, but it is not on the server | No |
 | `nolocal` | Nothing local has this filename -- it needs pulling over | No |
 | `unreachable` | The other host did not return the file | No |
 
-**Repoint** rewrites the rows the comparison cleared. Each value is re-read
+An attachment deleted since the last scan counts as not in the library. A file
+already pulled over is not compared again, so it is not offered twice.
+
+**Repoint** rewrites the rows the comparison cleared. A row whose attachment has
+been deleted since it was compared is reported as **failed**. Each value is re-read
 first, so a page edited since the scan is left alone rather than written from a
 stale plan.
 
@@ -59,7 +64,9 @@ Three things it does that a naive importer would get wrong:
   the sizes. Importing the derivative would put a 768px image in the library as
   though it were the upload.
 - **It groups by original.** One photo shown at three sizes is three stored URLs
-  and one download, not three attachments of the same picture.
+  and one download, not three attachments of the same picture. The `http` and
+  `https` addresses of one file are one download too. It is fetched over `https`,
+  and over `http` in the next request when that download fails.
 - **It repoints each URL at the right size.** After the original lands, a URL
   that asked for a thumbnail is pointed at the regenerated size matching those
   dimensions, so pages keep their layout.
@@ -68,8 +75,8 @@ Files go through `media_handle_sideload()`, the same upload checks as the media
 screen, so a file type this site does not permit is refused rather than written
 anywhere. A new attachment is hung off the first published post whose *content*
 shows it -- what the library would have recorded had someone uploaded it from
-that page -- and left unattached when only a custom field or option refers to
-it, since inventing a parent would be a claim nothing supports.
+that page -- and left unattached when only a draft, a custom field or an option
+refers to it, since inventing a parent would be a claim nothing supports.
 
 Resizing an image decompresses the whole thing into memory, which bears no
 relation to its file size -- a 2 MB JPEG can be 90 MB of pixels -- and PHP

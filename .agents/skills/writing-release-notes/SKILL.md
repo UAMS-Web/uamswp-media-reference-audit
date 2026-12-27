@@ -89,7 +89,7 @@ depend on it.
 
 ## Title
 
-`vX.Y.Z — <Theme>`: an **em dash** (Unicode `U+2014`, shown as `—` in release titles only) with a space either side, never a hyphen, then a
+`vX.Y.Z — <Theme>`: an **em dash** (Unicode `U+2014`, used in release titles only) with a space either side, never a hyphen, then a
 concise Title-Case theme (no trailing period). Examples from the three migration repositories:
 `v0.13.0 — Statamic 6 Upgrade` (`uams-statamic`), `v0.7.0 — WXR XML Sanitization` and
 `v0.5.0 — Security Hardening, Statamic 6, and Split WXR Imports` (`wordpress-importer`),
@@ -309,6 +309,9 @@ closing issues. REST is the default because `gh`'s GraphQL path fails on an exha
 budget and is structurally unavailable in a Claude Code cloud session, while REST sits on its own
 quota: see [`github-api-budget`](../rule-github-api-budget/SKILL.md).
 
+A `git` or `gh` read that fails, or returns nothing readable, ends the run with exit 1 and writes no
+notes, so a lost response cannot list a pull request as a direct commit.
+
 Then review `body.md` before publishing it: the routing is a heuristic, and moving a bullet by
 hand is expected. Create or edit the release with it (below).
 
@@ -323,7 +326,8 @@ GitHub-reader cases drive the module directly, and they pin the output encoding
 (`wordpress-importer-archive#527`): the script forces UTF-8 on stdout, because Windows otherwise sizes it
 to the console code page, and any codepoint outside it dies with a `UnicodeEncodeError`: after
 doing all its work, leaving a traceback in the redirect where the notes should be. The tests
-reproduce that on any platform with `PYTHONIOENCODING=cp1252`.
+reproduce that on any platform with `PYTHONIOENCODING=cp1252`. They also pin that `git` and `gh`
+output is read as UTF-8 (UAMS-Web/uams-claude-skills#1149), which the Windows code page would garble.
 
 ## Which commit to tag
 

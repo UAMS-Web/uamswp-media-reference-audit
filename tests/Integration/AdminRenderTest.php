@@ -1298,6 +1298,10 @@ final class AdminRenderTest extends IntegrationTestCase
         /** @var wpdb $wpdb */
         global $wpdb;
 
+        if (get_post($id) === null) {
+            self::factory()->attachment->create(['import_id' => $id]);
+        }
+
         $wpdb->insert(UAMS_MRA_Store::index_table(), ['attachment_id' => $id, 'path_norm' => '2024/05/'.$base, 'base_norm' => $base]);
     }
 
@@ -1620,6 +1624,28 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertStringContainsString('data-ready="3"', $html);
         $this->assertStringContainsString('Repoint 3 files (10 stored URLs)', $this->text($html));
         $this->assertStringContainsString('Pages are saved through the editor', $html);
+    }
+
+    public function test_the_apply_button_supplies_its_counts_with_the_resized_box_unticked_and_ticked(): void
+    {
+        $this->verdict('identical', 2, 3);
+        $this->verdict('sideloaded', 1, 4);
+        $this->verdict('resized', 5, 2);
+
+        $html = $this->offsite();
+
+        $this->assertStringContainsString('data-label="Repoint 3 files (10 stored URLs)"', $html);
+        $this->assertStringContainsString('data-label-resized="Repoint 8 files (20 stored URLs)"', $html);
+    }
+
+    public function test_both_apply_labels_match_without_resized_matches(): void
+    {
+        $this->verdict('identical', 2, 3);
+
+        $html = $this->offsite();
+
+        $this->assertStringContainsString('data-label="Repoint 2 files (6 stored URLs)"', $html);
+        $this->assertStringContainsString('data-label-resized="Repoint 2 files (6 stored URLs)"', $html);
     }
 
     public function test_resized_matches_get_their_own_checkbox_with_a_count(): void

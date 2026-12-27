@@ -4,25 +4,33 @@
  * Integration bootstrap: boots WordPress through wp-phpunit.
  *
  * tests/Integration/phpunit.xml's bootstrap. The Integration suite has its own
- * Composer setup in this directory (PHPUnit 9.6, wp-phpunit, the polyfills),
- * separate from the root's Pest 5, so this file loads that setup's autoloader
+ * Composer setups, here and in tests/IntegrationFloor (PHPUnit 9.6, wp-phpunit, the polyfills),
+ * separate from the root's Pest 5, so this file loads the autoloader of one of them
  * and never the root's. Configuration comes from WP_TESTS_* environment
  * variables, read in tests/Integration/wp-tests-config.php.
  */
 
 declare(strict_types=1);
 
-if (! is_readable(__DIR__.'/vendor/autoload.php')) {
+/*
+ * The Composer setup to run on: this directory's own, or the sibling that UAMS_INTEGRATION_SETUP
+ * names. `composer test:integration:floor` names IntegrationFloor, locked at PHP 8.2 and
+ * WordPress 6.8, to run these same tests at the supported floor.
+ */
+$setup = getenv('UAMS_INTEGRATION_SETUP') ?: 'Integration';
+$autoload = __DIR__.'/../'.$setup.'/vendor/autoload.php';
+
+if (! is_readable($autoload)) {
     fwrite(
         STDERR,
-        PHP_EOL."Refusing to run: the Integration suite's own Composer setup is not installed.".PHP_EOL
-        .'Run `composer setup:integration` (or `composer install` in tests/Integration) first.'.PHP_EOL.PHP_EOL
+        PHP_EOL."Refusing to run: the Integration suite's Composer setup in tests/{$setup} is not installed.".PHP_EOL
+        ."Run `composer install --working-dir=tests/{$setup}` first.".PHP_EOL.PHP_EOL
     );
 
     exit(1);
 }
 
-require_once __DIR__.'/vendor/autoload.php';
+require_once $autoload;
 
 /*
  * Locate WordPress. Unset, WP_TESTS_ABSPATH defaults to the install this

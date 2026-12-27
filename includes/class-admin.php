@@ -1883,6 +1883,16 @@ class UAMS_MRA_Admin
         // The counts are already integers, so the cast changes nothing.
         // @pest-mutate-ignore:RemoveIntegerCast
         $resized = (int) ($counts['resized']['files'] ?? 0);
+        $resized_rows = $counts['resized']['rows'] ?? 0;
+        // The button says what pressing it covers, with the resized box either way; the script swaps the two.
+        $apply_label = static fn (int $files, int $rows): string => sprintf(
+            /* translators: 1: files, 2: stored URLs. */
+            __('Repoint %1$s files (%2$s stored URLs)', 'uams-mra'),
+            number_format_i18n($files),
+            number_format_i18n($rows)
+        );
+        $label = $apply_label($ready, $ready_rows);
+        $label_resized = $apply_label($ready + $resized, $ready_rows + $resized_rows);
         ?>
 			<?php $stale = UAMS_MRA_Store::offsite_needs_rescan(); ?>
 
@@ -2008,15 +2018,10 @@ class UAMS_MRA_Admin
 							        // esc_attr() converts a number to text itself, so the cast changes nothing.
 							        // @pest-mutate-ignore:RemoveStringCast
 							        echo esc_attr((string) $ready);
-					    ?>">
-								<?php
-					    printf(
-					        /* translators: 1: files, 2: stored URLs. */
-					        esc_html__('Repoint %1$s files (%2$s stored URLs)', 'uams-mra'),
-					        esc_html(number_format_i18n($ready)),
-					        esc_html(number_format_i18n($ready_rows))
-					    );
-					    ?>
+					    ?>"
+								data-label="<?php echo esc_attr($label); ?>"
+								data-label-resized="<?php echo esc_attr($label_resized); ?>">
+								<?php echo esc_html($label); ?>
 							</button>
 						</p>
 						<p class="uams-mra-muted">

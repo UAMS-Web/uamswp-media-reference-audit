@@ -8,7 +8,8 @@ description: >-
   (`## Why` / `## Background`, `## Current state` / `## Current behavior` / `## The bug` /
   `## Root cause` / `## Reproduction`, `## What we're building` / `## Scope` / `## Approach` /
   `## Proposed fix`, mandatory `## Acceptance criteria` GitHub task-list of observable
-  outcomes ending in a test item, `## Out of scope`, `## References`, `## Notes`); archetypes
+  outcomes, with a wiki-update criterion (or a one-line "no wiki change") before the closing
+  test item, `## Out of scope`, `## References`, `## Notes`); archetypes
   for bug / feature / research-spike / content / blueprint-normalization / endpoint /
   follow-up-cleanup issues; dependencies expressed ONLY as native GitHub dependency edges and
   never restated in the body; cross-repo `org/repo#N` refs; linked absolute-branch file paths;
@@ -204,7 +205,8 @@ criteria**.
    current-state sections below.
 3. **Desired outcome / plan**: `## What we're building`, `## Scope`, `## Approach`,
    `## Proposed fix`.
-4. **`## Acceptance criteria`**: mandatory. A GitHub task-list of observable outcomes.
+4. **`## Acceptance criteria`**: mandatory. A GitHub task-list of observable outcomes, with
+   the wiki criterion (or its one-line "no wiki change" form) before the closing test item.
 5. **`## Out of scope`**: explicit non-goals, each pointing at its tracking issue.
 6. **`## References`**: links, file paths, sibling/companion tickets.
 7. **No relationship line.** Dependencies live in GitHub's native dependency edges
@@ -263,6 +265,31 @@ This is the section that makes an issue actionable. Conventions:
 - **End with a test/coverage item.** Nearly every issue closes its AC list with a regression or
   feature-test requirement ("A test covers the id-reassignment case and the orphan-pruning
   case").
+- **Carry the wiki with the change.** Where the change adds, alters or removes behavior a
+  reader of the wiki relies on (a setting, a command, a route, a block, a field, an error, a
+  requirement), the list includes a criterion that the wiki is updated in the same pull
+  request. Name the pages, or the area they cover, and, where the repository carries the
+  `github-wiki` skill's `check-wiki-current.mjs`, state that it still passes. In a repository
+  that carries `docs/wiki/`, the pages are edited there, as the
+  [`github-wiki`](../github-wiki/SKILL.md) skill describes. "Documentation is updated" is not a
+  criterion: nobody can tell from it which page was meant.
+
+  ```markdown
+  - [ ] The wiki's `Settings` and `Troubleshooting` pages in `docs/wiki/` describe the new `cache_ttl` setting and its error when the value is not a whole number, and `check-wiki-current.mjs` still passes.
+  ```
+
+- **Say so when the wiki does not change.** Where nothing the wiki documents changes (or the
+  repository has no wiki), keep one line rather than dropping the criterion, so a reader can
+  tell "no wiki change needed" from "nobody asked":
+
+  ```markdown
+  - [ ] No wiki change: nothing the wiki documents changes.
+  ```
+
+  The wiki criterion sits before the closing test item and never replaces it. On a research
+  spike or a `decision-fork` ticket, whose criteria are decisions, the criterion becomes a
+  requirement on the follow-ups: "Each follow-up names the wiki pages it must update, or says
+  it needs no wiki change."
 - For research spikes, the AC are **decisions documented**, not code ("a PCI-compliant
   integration pattern is chosen and documented", "a clear go / no-go recommendation is
   recorded").
@@ -317,6 +344,42 @@ standing instruction to work the body would have re-proposed the rejected option
 - **A comment that is still worth posting must leave the body standing on its own.** The test:
   if every comment were deleted, would the ticket still be correct and complete? If not, the
   body is not finished.
+
+## Exceptions: a named owner and a monthly review
+
+An exception is a recorded decision to let a check pass over something it would otherwise
+report: a `@pest-mutate-ignore` marker, a band in `tests/skip-baseline.json`, an entry in the
+mutate-ignore breadth baseline, a PHPStan `ignoreErrors` entry, a spell-check dictionary word or
+override, a Composer or npm audit ignore, a job listed in `.github/aggregate-needs-allow.json`,
+or a tool a repository records that it cannot run. Each one has a named owner and a monthly
+review, so it ends when its reason ends instead of outliving it.
+
+- **Beside the entry:** the owner's GitHub handle and the next review date (`YYYY-MM-DD`, at
+  most a month ahead), in the entry's own comment or field where its format has one. Where it
+  has none (a JSON file with no free-text field, or a dictionary whose guard rejects a comment
+  below its header), the tracking issue alone carries them.
+- **In the tracking issue:** the exception's existing issue, or one filed for it, holds an
+  `## Exceptions` section with one entry per exception: the check it affects, the reason, the
+  owner, the next review date, and the condition that removes it.
+- **Each month,** the owner records the outcome in that section, in the body and not a comment
+  (see *Keep the body current* above): the exception was removed, or it stays with the reason
+  restated and the next review date set.
+- **Enforced on what a pull request adds or changes, where a check reads the entries**
+  (UAMS-Web/uams-claude-skills#1322). On a pull request the shared CI chain passes the base
+  commit to two checks of the `pest-testing` skill, which then fail on an entry the change adds
+  or edits without a well-formed owner and date, and leave an untouched entry alone:
+  - `check-skip-baseline.php --base=<ref>`: a band in `tests/skip-baseline.json` carries
+    `"owner": "@<handle>"` and `"review": "YYYY-MM-DD"` beside `expected` and `why`.
+  - `check-mutate-ignore.php --base=<ref>`: a marker has the line
+    `// owner: @<handle>, review: YYYY-MM-DD` directly above it, because the marker's own line
+    may hold nothing but mutator names.
+  - A mutate-ignore breadth baseline entry is a marker, so its owner is that marker's owner line;
+    the breadth check reads no owner of its own.
+
+  The checks require a GitHub handle and a calendar date and never compare the date with today:
+  the monthly review is this section's, not a clock's, so a past date turns nothing red. The
+  other exceptions above (spell-check words, PHPStan `ignoreErrors`, audit ignores, the
+  aggregate allow list, a tool a repository cannot run) are governed by this section alone.
 
 ## Relationships and cross-references
 
@@ -854,6 +917,7 @@ return $origin instanceof Localization ? $origin->locale() : '';
 - [ ] `{{ global_origin handle="…" }}` on an origin-less / root global set renders to `''` without throwing.
 - [ ] `{{ global_origin handle="…" }}` still returns the origin site handle when an origin exists.
 - [ ] Recursive mode is unchanged (`[]` for root, ancestor array otherwise).
+- [ ] No wiki change: the fix restores the documented "empty string if no origin" behavior.
 - [ ] A regression test covers the origin-less non-recursive case.
 
 ## References
@@ -865,6 +929,7 @@ return $origin instanceof Localization ? $origin->locale() : '';
 
 (Lede opens with discovery provenance and leads with the user-visible crash. `## Root cause`
 quotes the offending code; `## Proposed fix` shows the one-line change. Acceptance criteria are
-observable outcomes that bound both the fixed and the unaffected behavior and close with a
-regression test. No AI-triage disclaimer. File path links to the absolute branch URL.)
+observable outcomes that bound both the fixed and the unaffected behavior, say in one line
+that the wiki needs no change, and close with a regression test. No AI-triage disclaimer. File
+path links to the absolute branch URL.)
 

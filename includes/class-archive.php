@@ -14,9 +14,12 @@
  * Each part closes cleanly at the end of every step, so an interrupted job
  * leaves valid zips rather than a truncated one.
  *
- * Only the original file goes in, not the generated sizes: WordPress can
- * rebuild those, and on a library that is mostly PDFs and video they would be
- * dead weight. The manifest carries what a restore needs.
+ * Only the originals go in, not the generated sizes: WordPress can rebuild
+ * those, and on a library that is mostly PDFs and video they would be dead
+ * weight. An image WordPress scaled down, turned upright or converted has two
+ * originals, the copy the site uses and the upload it was made from, and one
+ * edited in the media library keeps the file from before the first edit. Deleting
+ * the attachment removes them all. The manifest carries what a restore needs.
  */
 defined('ABSPATH') || exit;
 
@@ -239,30 +242,34 @@ class UAMS_MRA_Archive
             // The ids were made integers when the job started, so the cast changes nothing.
             // @pest-mutate-ignore:RemoveIntegerCast
             $id = (int) $job['ids'][$job['cursor']];
-            $path = get_attached_file($id);
+            $files = self::files_of($id);
 
-            if (! $path || ! file_exists($path)) {
+            if ($files === []) {
                 $job['skipped'][] = $id;
                 $job['cursor']++;
 
                 continue;
             }
 
-            // The file exists, so `filesize()` returns an integer already.
-            // @pest-mutate-ignore:RemoveIntegerCast
-            $size = (int) filesize($path);
-
             // Start a new part rather than push this one past the cap -- unless
             // the part is empty, in which case a single oversized file has to go
-            // somewhere and this is the only part that will take it.
-            if ($part_bytes + $size > $part_max && $manifest) {
+            // somewhere and this is the only part that will take it. An image and
+            // its full-size upload are weighed together, so they share a part.
+            if ($part_bytes + array_sum($files) > $part_max && $manifest) {
                 $part_full = true;
                 break;
             }
 
-            $local = self::local_name($id, $path);
+            foreach ($files as $path => $size) {
+                $local = self::local_name($id, $path);
 
-            if ($zip->addFile($path, $local)) {
+                if (! $zip->addFile($path, $local)) {
+                    $job['skipped'][] = $id;
+                    $job['cursor']++;
+
+                    continue 2;
+                }
+
                 // These formats are already compressed; deflating them again buys
                 // nothing and costs the time budget.
                 if (method_exists($zip, 'setCompressionName') && self::is_precompressed($path)) {
@@ -273,13 +280,11 @@ class UAMS_MRA_Archive
 
                 $spent += $size;
                 $part_bytes += $size;
-                $added += 1;
-                $job['files'] += 1;
                 $job['bytes'] += $size;
-            } else {
-                $job['skipped'][] = $id;
             }
 
+            $added += 1;
+            $job['files'] += 1;
             $job['cursor']++;
         }
 
@@ -376,6 +381,45 @@ class UAMS_MRA_Archive
     }
 
     /**
+     * The files of an attachment that WordPress cannot rebuild, with their sizes.
+     *
+     * The attached file, for an image that WordPress scaled down, turned upright
+     * or converted the upload it was made from, and for an edited image the file
+     * from before its first edit. A file that is not on disk is left out, so an
+     * attachment with none of them on disk gives an empty list.
+     *
+     * @param  int  $id  Attachment ID.
+     * @return array<string, int> Absolute path => bytes.
+     */
+    protected static function files_of($id): array
+    {
+        $files = [];
+
+        $attached = get_attached_file($id);
+        $paths = [$attached, wp_get_original_image_path($id)];
+
+        // The media library's editor keeps the file from before the first edit, for **Restore image**.
+        /** @var array{full-orig?: array{file?: string}}|string $backups */
+        $backups = get_post_meta($id, '_wp_attachment_backup_sizes', true);
+
+        if ($attached && is_array($backups) && ! empty($backups['full-orig']['file'])) {
+            $paths[] = path_join(dirname($attached), basename($backups['full-orig']['file']));
+        }
+
+        // Paths that name one file, as they do for an image never scaled or edited, list it once.
+        foreach ($paths as $path) {
+            if ($path && file_exists($path)) {
+                // The file exists, so `filesize()` returns an integer already.
+                // owner: @joshdaugherty, review: 2027-01-26
+                // @pest-mutate-ignore:RemoveIntegerCast
+                $files[$path] = (int) filesize($path);
+            }
+        }
+
+        return $files;
+    }
+
+    /**
      * Path inside the zip, mirroring the uploads layout.
      *
      * @param  int  $id  Attachment ID.
@@ -385,10 +429,18 @@ class UAMS_MRA_Archive
     {
         /** @var array{basedir: string} $uploads */
         $uploads = wp_get_upload_dir();
-        $base = trailingslashit($uploads['basedir']);
+        $base = (string) trailingslashit($uploads['basedir']);
+        $compared = $path;
 
-        if (str_starts_with($path, (string) $base)) {
-            return substr($path, strlen($base));
+        // On Windows a stored path and the uploads directory can use different
+        // separators. Elsewhere a backslash is part of the file's name.
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $base = wp_normalize_path($base);
+            $compared = wp_normalize_path($path);
+        }
+
+        if (str_starts_with($compared, $base)) {
+            return substr($compared, strlen($base));
         }
 
         return $id.'-'.basename($path);
@@ -512,7 +564,7 @@ class UAMS_MRA_Archive
         $header = ['attachment_id', 'path_in_zip', 'bytes', 'title', 'mime', 'uploaded', 'parent_id', 'alt_text', 'decision', 'note'];
 
         // $escape is passed explicitly: PHP 8.4 deprecates leaving it out and
-        // PHP 9 changes its default. '' is the RFC 4180 behaviour and is
+        // PHP 9 changes its default. '' is the RFC 4180 behavior and is
         // accepted back to PHP 7.0. Left implicit, the deprecation notice
         // prints into the AJAX response and breaks the JSON the progress bar
         // reads -- the archive would look like it failed when it had not.

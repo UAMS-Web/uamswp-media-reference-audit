@@ -423,6 +423,198 @@ final class ArchiveTest extends IntegrationTestCase
         $zip->close();
     }
 
+    /**
+     * Make an image whose attached file is the `-scaled` copy of a larger upload.
+     *
+     * @return array{id: int, upload: string} The attachment, and the path of the full-size upload.
+     */
+    private function scaledImage(string $name, string $scaled, string $full): array
+    {
+        $id = $this->attachment($name.'.jpg', $full);
+        $upload = (string) get_attached_file($id);
+        // As WordPress does it: the copy is written beside the upload and becomes the attached file.
+        $copy = substr($upload, 0, -4).'-scaled.jpg';
+        file_put_contents($copy, $scaled);
+        $this->files[] = $copy;
+        update_attached_file($id, $copy);
+        wp_update_attachment_metadata($id, ['original_image' => basename($upload)]);
+
+        return ['id' => $id, 'upload' => $upload];
+    }
+
+    /**
+     * The path in the zip of the full-size upload behind a `-scaled` file.
+     */
+    private function uploadOf(int $id): string
+    {
+        return str_replace('-scaled.jpg', '.jpg', $this->relative($id));
+    }
+
+    public function test_a_scaled_image_goes_in_with_the_full_size_upload_it_was_made_from(): void
+    {
+        ['id' => $id] = $this->scaledImage('harbor', 'scaled', 'the full size upload');
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($id), $this->uploadOf($id), 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame(1, $job['files'], 'one selected file, whatever it holds on disk');
+        $this->assertSame(6 + 20, $job['bytes']);
+        $this->assertSame([], $job['skipped']);
+        $this->assertSame(2, $job['parts'][1]['files']);
+
+        $rows = array_map(static fn (array $row): array => array_slice($row, 0, 3), array_slice($this->manifest($job, 1), 1));
+        $this->assertSame([[(string) $id, $this->relative($id), '6'], [(string) $id, $this->uploadOf($id), '20']], $rows);
+    }
+
+    public function test_an_image_that_was_never_scaled_goes_in_once(): void
+    {
+        $id = $this->attachment('small.jpg', 'small');
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($id), 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame(5, $job['bytes']);
+        $this->assertCount(2, $this->manifest($job, 1));
+    }
+
+    public function test_whichever_file_of_a_scaled_image_is_left_on_disk_is_archived(): void
+    {
+        $no_upload = $this->scaledImage('kept', 'scaled', 'full');
+        unlink($no_upload['upload']);
+        $no_scaled = $this->scaledImage('lost', 'scaled', 'full');
+        unlink((string) get_attached_file($no_scaled['id']));
+        UAMS_MRA_Archive::start([$no_upload['id'], $no_scaled['id']]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($no_upload['id']), $this->uploadOf($no_scaled['id']), 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame(2, $job['files']);
+        $this->assertSame([], $job['skipped']);
+    }
+
+    /**
+     * Give an attachment an edited file, as the media library's editor does, and note what it had before.
+     *
+     * @return string The path of the file from before the edit.
+     */
+    private function editImage(int $id, string $edited): string
+    {
+        $before = (string) get_attached_file($id);
+        $after = substr($before, 0, -4).'-e1700000000123.jpg';
+        file_put_contents($after, $edited);
+        $this->files[] = $after;
+        update_attached_file($id, $after);
+        update_post_meta($id, '_wp_attachment_backup_sizes', [
+            'thumbnail-orig' => ['width' => 150, 'height' => 150, 'file' => 'not-archived-150x150.jpg'],
+            'full-orig' => ['width' => 10, 'height' => 10, 'filesize' => 1, 'file' => basename($before)],
+        ]);
+
+        return $before;
+    }
+
+    public function test_an_edited_image_goes_in_with_the_file_from_before_the_edit(): void
+    {
+        $id = $this->attachment('meadow.jpg', 'before the edit');
+        $original = $this->relative($id);
+        $this->editImage($id, 'edited');
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($id), $original, 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame(1, $job['files']);
+        $this->assertSame(6 + 15, $job['bytes']);
+        $rows = array_map(static fn (array $row): array => array_slice($row, 0, 3), array_slice($this->manifest($job, 1), 1));
+        $this->assertSame([[(string) $id, $this->relative($id), '6'], [(string) $id, $original, '15']], $rows);
+    }
+
+    public function test_an_edited_scaled_image_goes_in_with_the_scaled_copy_and_the_upload(): void
+    {
+        ['id' => $id] = $this->scaledImage('quarry', 'scaled', 'full size');
+        $scaled = $this->relative($id);
+        $upload = $this->uploadOf($id);
+        $this->editImage($id, 'edited');
+        UAMS_MRA_Archive::start([$id]);
+
+        // In the order of the names, which is how entries() gives them.
+        $this->assertSame([$this->relative($id), $scaled, $upload, 'manifest.csv'], $this->entries($this->finish(), 1));
+    }
+
+    public function test_an_edited_image_that_was_restored_goes_in_once(): void
+    {
+        $id = $this->attachment('restored.jpg', 'original');
+        $before = $this->editImage($id, 'edited');
+        update_attached_file($id, $before);
+        UAMS_MRA_Archive::start([$id]);
+
+        $this->assertSame([$this->relative($id), 'manifest.csv'], $this->entries($this->finish(), 1));
+    }
+
+    public function test_an_edited_image_whose_earlier_file_is_gone_is_still_archived(): void
+    {
+        $id = $this->attachment('gone.jpg', 'original');
+        unlink($this->editImage($id, 'edited'));
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($id), 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame([], $job['skipped']);
+    }
+
+    public function test_the_two_files_of_a_scaled_image_share_a_part(): void
+    {
+        $first = $this->attachment('first.jpg', str_repeat('a', 4000));
+        ['id' => $id] = $this->scaledImage('second', str_repeat('b', 1000), str_repeat('c', 4000));
+        // The first file and the scaled copy would fit one part. The upload would not go in with them.
+        add_filter('uams_mra_archive_part_bytes', static fn (): int => 7000);
+        UAMS_MRA_Archive::start([$first, $id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($first), 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame([$this->relative($id), $this->uploadOf($id), 'manifest.csv'], $this->entries($job, 2));
+    }
+
+    public function test_an_image_whose_upload_goes_missing_during_the_build_is_reported(): void
+    {
+        ['id' => $id, 'upload' => $upload] = $this->scaledImage('vanishing', 'scaled', 'full');
+        $next = $this->attachment('zz-next.txt', 'next');
+        // The alternative text is read for the first manifest row, before the second file is added.
+        add_filter('get_post_metadata', static function (mixed $value, int $object, string $key) use ($id, $upload): mixed {
+            if ($object === $id && $key === '_wp_attachment_image_alt' && is_file($upload)) {
+                unlink($upload);
+            }
+
+            return $value;
+        }, 10, 3);
+        UAMS_MRA_Archive::start([$id, $next]);
+
+        // `addFile()` warns as well as returning false, and PHPUnit would turn the warning into an exception.
+        $warnings = [];
+        set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+            $warnings[] = $message;
+
+            return true;
+        });
+
+        try {
+            $job = UAMS_MRA_Archive::step();
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString('addFile', $warnings[0]);
+        $this->assertIsArray($job);
+        $this->assertTrue($job['done']);
+        $this->assertSame([$id], $job['skipped']);
+        $this->assertSame(1, $job['files']);
+        $this->assertSame([$this->relative($id), $this->relative($next), 'manifest.csv'], $this->entries($job, 1));
+    }
+
     public function test_the_job_records_each_part_with_its_size_and_count(): void
     {
         $a = $this->attachment('one.txt', 'one');
@@ -741,10 +933,12 @@ final class ArchiveTest extends IntegrationTestCase
 
     public function test_a_file_outside_uploads_goes_in_under_its_id_and_name(): void
     {
-        $path = sys_get_temp_dir().'/uams-mra-outside-'.wp_generate_password(6, false).'.txt';
+        $path = sys_get_temp_dir().DIRECTORY_SEPARATOR.'uams-mra-outside-'.wp_generate_password(6, false).'.txt';
         file_put_contents($path, 'outside');
         $this->files[] = $path;
-        $id = (int) wp_insert_attachment(['post_title' => 'outside', 'post_status' => 'inherit', 'post_mime_type' => 'text/plain'], $path);
+        $id = (int) wp_insert_attachment(['post_title' => 'outside', 'post_status' => 'inherit', 'post_mime_type' => 'text/plain']);
+        // Meta is unslashed on the way in, which would drop the separators of a Windows path.
+        update_post_meta($id, '_wp_attached_file', wp_slash($path));
         UAMS_MRA_Archive::start([$id]);
 
         $job = $this->finish();
@@ -759,12 +953,13 @@ final class ArchiveTest extends IntegrationTestCase
         $uploads = wp_get_upload_dir();
         $sibling = rtrim($uploads['basedir'], '/').'-sibling';
         wp_mkdir_p($sibling);
-        $path = $sibling.'/near.txt';
+        // Core reads a Windows path as absolute only when it uses backslashes.
+        $path = str_replace('/', DIRECTORY_SEPARATOR, $sibling.'/near.txt');
         file_put_contents($path, 'near');
         $this->files[] = $path;
         $id = (int) wp_insert_attachment(['post_title' => 'near', 'post_status' => 'inherit', 'post_mime_type' => 'text/plain']);
         // Core would store this path relative to uploads, so the absolute path is set as stored.
-        update_post_meta($id, '_wp_attached_file', $path);
+        update_post_meta($id, '_wp_attached_file', wp_slash($path));
         UAMS_MRA_Archive::start([$id]);
 
         $job = $this->finish();
@@ -772,6 +967,40 @@ final class ArchiveTest extends IntegrationTestCase
         $this->assertSame([$id.'-near.txt', 'manifest.csv'], $this->entries($job, 1));
         unlink($path);
         rmdir($sibling);
+    }
+
+    public function test_a_file_in_uploads_stored_with_native_separators_keeps_its_layout(): void
+    {
+        $id = $this->attachment('native.txt', 'native');
+        $relative = $this->relative($id);
+        $path = str_replace('/', DIRECTORY_SEPARATOR, (string) get_attached_file($id));
+        update_post_meta($id, '_wp_attached_file', wp_slash($path));
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$relative, 'manifest.csv'], $this->entries($job, 1));
+    }
+
+    public function test_a_backslash_in_a_file_name_is_not_read_as_a_folder(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('Windows does not allow a backslash in a file name.');
+        }
+
+        /** @var array{basedir: string, baseurl: string} $uploads */
+        $uploads = wp_get_upload_dir();
+        $path = trailingslashit($uploads['basedir']).'back\\slash.txt';
+        wp_mkdir_p($uploads['basedir']);
+        file_put_contents($path, 'backslash');
+        $this->files[] = $path;
+        $id = (int) wp_insert_attachment(['post_title' => 'backslash', 'post_status' => 'inherit', 'post_mime_type' => 'text/plain']);
+        update_post_meta($id, '_wp_attached_file', wp_slash('back\\slash.txt'));
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame(['back\\slash.txt', 'manifest.csv'], $this->entries($job, 1));
     }
 
     public function test_the_manifest_describes_each_file_for_a_restore(): void

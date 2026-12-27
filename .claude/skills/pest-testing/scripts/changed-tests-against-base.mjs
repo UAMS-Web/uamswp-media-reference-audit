@@ -14,9 +14,10 @@
 // touched. Every change the pull request makes outside the test directories is reverted there to
 // the base branch's version (a modified file restored, an added file deleted, a deleted file put
 // back, a rename undone), so the tree is the base branch with the pull request's test side laid
-// over it. The test side is everything under the test directories (`tests/` by default): the
-// changed test files and the support files beside them (`tests/Pest.php`, fixtures, helpers),
-// because those are part of what the tests say, and a helper a new test calls is not a behavior
+// over it. The test side is everything under the test directories (`tests/` by default) and the
+// root support files (`tests/Pest.php`, `tests/bootstrap.php`, `tests/*TestCase.php`) and `tests/Support/` whichever
+// directories are named: the changed test files and the support files beside them (fixtures,
+// helpers), because those are part of what the tests say, and a helper a new test calls is not a behavior
 // of the source. The report lists every support file laid over, and every source file left at
 // base. Dependencies are installed in the scratch tree (`composer install` by default), never
 // linked from the checkout, since a linked `vendor/` makes Pest load the donor tree's bootstrap.
@@ -43,7 +44,15 @@
 //                               added; that is not a behavior change. A missing symbol the pull
 //                               request does not declare (the bug it fixes, say) is a failure
 //     skipped                   every case skipped, so nothing was compared
-//     did not run               the file aborted against base for another reason
+//                               The same holds for a class in the test that overrides a method
+//                               whose signature the pull request changed: against base the
+//                               declaration is incompatible with the base's parent, which is the
+//                               pull request's own change, not a comparison that could not be made
+//     cannot be compared        the file aborted against base because it names a class under a PSR-4
+//                               prefix that the pull request's composer.json adds, and that the
+//                               pull request declares: a namespace rename the base cannot load
+//     did not run               the file aborted against base for another reason, including a
+//                               declaration error against a parent the pull request does not change
 //
 // EXIT CODES
 //     0  the report was produced (whatever it says), or there was nothing to compare
@@ -62,9 +71,13 @@ import { fileURLToPath } from 'node:url'
 
 export const DEFAULT_TEST_DIRS = ['tests/']
 const TEST_FILE = /Test\.php$/
+// The files at the root of `tests/` that every directory below it loads, and everything under `tests/Support/`, which
+// `tests/Pest.php` requires. A caller naming only the test directories would otherwise run a changed test against the
+// base's copy of them (UAMS-Web/uams-claude-skills#1215, #1261).
+const ROOT_SUPPORT = /^tests\/(?:(?:Pest|bootstrap|[^/]*TestCase)\.php|Support\/.+)$/
 
 /** Failure messages that mean the base lacks something the test calls, not that behavior differs. */
-export const NEEDS_SOURCE = /Call to undefined (?:method|function)\b|(?:Class|Interface|Trait|Enum) "[^"]+" not found|Undefined constant\b/
+export const NEEDS_SOURCE = /Call to undefined (?:method|function)\b|(?:[Cc]lass|Interface|Trait|Enum) "[^"]+" not found|Undefined constant\b|No class, trait or method named (?:\[[^\]]+\]|"[^"]+") has been found|The class `[^`]+` was not found/
 
 /**
  * `git diff --name-status -M -z` output as entries: {status, path, from}. `from` is set for a
@@ -92,16 +105,18 @@ const underAny = (path, dirs) => dirs.some((dir) => path.startsWith(dir.endsWith
 /**
  * Sort the diff into what the comparison needs:
  *   run          test files to run (added, modified, renamed to, copied to)
- *   support      other changed files under a test directory, laid over the base tree as changed
+ *   support      other changed files under a test directory, and the root support files, laid over
+ *                the base tree as changed
  *   deleted      test files the pull request deletes; nothing to run
  *   renamed      test files the pull request moves, as {from, to}
- *   source       entries outside the test directories, each reverted to the base in the tree
+ *   source       entries outside the test side, each reverted to the base in the tree
  */
 export function selectChanges(entries, testDirs = DEFAULT_TEST_DIRS) {
     const out = { run: [], support: [], deleted: [], renamed: [], source: [] }
+    const onTestSide = (path) => underAny(path, testDirs) || ROOT_SUPPORT.test(path)
     for (const entry of entries) {
-        const testSide = underAny(entry.path, testDirs)
-        const fromTestSide = entry.from !== null && underAny(entry.from, testDirs)
+        const testSide = onTestSide(entry.path)
+        const fromTestSide = entry.from !== null && onTestSide(entry.from)
         if (!testSide && !fromTestSide) {
             out.source.push(entry)
             continue
@@ -208,7 +223,12 @@ export function missingSymbol(message) {
     if (m) return { kind: 'function', name: m[1] }
     m = message.match(/Call to undefined function (?:[\w\\]*\\)?(\w+)\(\)/)
     if (m) return { kind: 'function', name: m[1] }
-    m = message.match(/(?:Class|Interface|Trait|Enum) "(?:[\w\\]*\\)?(\w+)" not found/)
+    // A callable TypeError writes `class` in lowercase.
+    m = message.match(/(?:[Cc]lass|Interface|Trait|Enum) "(?:[\w\\]*\\)?(\w+)" not found/)
+    if (m) return { kind: 'type', name: m[1] }
+    // Pest's covers() rejects a name the autoloader cannot resolve, before any case runs.
+    // Pest 4.7 and 5.0 write the name in quotes, 5.2 in brackets.
+    m = message.match(/No class, trait or method named [["](?:[\w\\]*\\)?(\w+)[\]"] has been found/) ?? message.match(/The class `(?:[\w\\]*\\)?(\w+)` was not found/)
     if (m) return { kind: 'type', name: m[1] }
     m = message.match(/Undefined constant "?(?:[\w\\]*(?:\\|::))?(\w+)"?/)
     if (m) return { kind: 'constant', name: m[1] }
@@ -256,10 +276,94 @@ function firstLine(message, name) {
     return name && line.startsWith(name) ? line.slice(name.length).trim() : line.trim()
 }
 
-/** A file whose lone run aborted: needs the pull request's source when the output names a symbol the pull request declares. */
-export function classifyAbort(output, prSource = '') {
-    const reason = output.split('\n').map((line) => line.trim()).find((line) => needsSource(line, prSource))
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * The normalized signature of a method as the source declares it (parameters and return type,
+ * whitespace collapsed), read from the first declaration after the class's own, or null when the
+ * source declares no such class or method.
+ */
+export function methodSignature(source, className, method) {
+    const cls = new RegExp(`\\b(?:class|interface|trait|enum)\\s+${escapeRegExp(className)}\\b`, 'i').exec(source)
+    if (!cls) return null
+    const m = new RegExp(`\\bfunction\\s+&?${escapeRegExp(method)}\\s*\\(([^)]*)\\)\\s*(?::\\s*([^{;]+?))?\\s*[{;]`, 'i').exec(source.slice(cls.index))
+    return m ? `${m[1].replace(/\s+/g, ' ').trim()}|${(m[2] ?? '').replace(/\s+/g, ' ').trim()}` : null
+}
+
+/**
+ * Whether an incompatible-declaration fatal is the pull request's own change: the parent class
+ * is declared in changed source and the pull request moved the signature of the overridden
+ * method, so the test overrides what the pull request reshaped. A declaration error against a
+ * parent the pull request leaves alone is not.
+ */
+export function overridesChangedSignature(message, prSource, baseSource) {
+    const m = message.match(/Declaration of [\w\\]+::\w+\(.*must be compatible with ([\w\\]+)::(\w+)\(/)
+    if (!m || !prSource || !baseSource) return false
+    const parent = m[1].split('\\').pop()
+    const head = methodSignature(prSource, parent, m[2])
+    return head !== null && head !== methodSignature(baseSource, parent, m[2])
+}
+
+/**
+ * The PSR-4 prefixes, `autoload` and `autoload-dev`, that the head's composer.json maps and the base's does not, as
+ * `[prefix, directories]`. A composer.json that cannot be read adds none, so nothing is excused on its account.
+ */
+export function addedPrefixes(baseJson, headJson) {
+    const prefixes = (json) => {
+        const parsed = JSON.parse(json)
+        const found = new Map()
+        for (const section of ['autoload', 'autoload-dev']) {
+            for (const [prefix, dirs] of Object.entries(parsed?.[section]?.['psr-4'] ?? {})) {
+                // An empty prefix or one without its separator would claim names that are not under it.
+                if (prefix.endsWith('\\')) found.set(prefix, [...(found.get(prefix) ?? []), ...[dirs].flat()])
+            }
+        }
+        return found
+    }
+    try {
+        const before = prefixes(baseJson)
+        return [...prefixes(headJson)].filter(([prefix]) => !before.has(prefix))
+    } catch {
+        return []
+    }
+}
+
+// A class an abort names, as PHP words it and as Pest 5.2 (brackets) and Pest 4.7 and 5.0 (quotes, backticks) do.
+const NOT_LOADED = /\[([\w\\]+)\] (?:could not be found|has been found)|(?:[Cc]lass|Interface|Trait|Enum) "([\w\\]+)" not found|The class `([\w\\]+)` was not found|named "([\w\\]+)" has been found/
+
+/**
+ * The class an abort names that only the head can load, as `{name, prefix}`, or null. It must sit under a prefix the
+ * pull request adds, and the head's file there must declare it: a class missing from both sides is a broken test, not a
+ * rename (UAMS-Web/uams-claude-skills#1282). `readAtHead(path)` is that file's text, or null.
+ */
+export function renamedClass(output, added, readAtHead) {
+    // The first such error, over the whole output: a runner may wrap the message between the name and its verb.
+    const m = output.replace(/\s+/g, ' ').match(NOT_LOADED)
+    if (!m) return null
+    const name = m.slice(1).find((group) => group !== undefined)
+    const declares = (source) => {
+        const namespace = source?.match(/^\s*(?:<\?php\s+)?namespace\s+([\w\\]+)\s*;/m)?.[1]
+        const short = name.slice(name.lastIndexOf('\\') + 1)
+        return namespace === name.slice(0, name.lastIndexOf('\\')) && new RegExp(`^\\s*(?:(?:final|abstract|readonly)\\s+)*(?:class|interface|trait|enum)\\s+${short}\\b`, 'm').test(source)
+    }
+    for (const [prefix, dirs] of added) {
+        if (!name.startsWith(prefix)) continue
+        const rest = `${name.slice(prefix.length).replaceAll('\\', '/')}.php`
+        if (dirs.some((dir) => declares(readAtHead(`${String(dir).replace(/^(\.\/)+/, '').replace(/\/+$/, '')}/${rest}`.replace(/^\//, ''))))) return { name, prefix }
+    }
+    return null
+}
+
+/**
+ * A file whose lone run aborted: needs the pull request's source when the output names a symbol
+ * the pull request declares, or a declaration made incompatible by a signature it changed.
+ * `baseSource` is the base's version of the changed source files. `renamed` finds a class only the head autoloads.
+ */
+export function classifyAbort(output, prSource = '', baseSource = '', renamed = () => null) {
+    const reason = output.split('\n').map((line) => line.trim()).find((line) => needsSource(line, prSource) || overridesChangedSignature(line, prSource, baseSource))
     if (reason) return { status: 'needs-source', failing: [{ name: '(file did not load)', message: reason }] }
+    const moved = renamed(output)
+    if (moved) return { status: 'not-comparable', detail: `the base composer.json does not autoload ${code(moved.prefix)}, which the pull request adds, so ${code(moved.name)} cannot be loaded there` }
     const lines = output.split('\n').map((line) => line.trim()).filter((line) => line !== '' && !/^[\d\u279C\u2595\s]+$/.test(line))
     return { status: 'not-run', detail: lines.slice(0, 3).join(' ') || 'the runner aborted with no output' }
 }
@@ -276,13 +380,13 @@ export function renderReport({ base, selection, results }) {
     }
     lines.push(`The changed test files, run against the source at ${code(base)} with the pull request's test side laid over it. A failure against base is information for the reviewer, not a defect: a bug fix is expected to show one, and the pull request body says which.`, '')
     lines.push('| Test file | Against base | Detail |', '| --- | --- | --- |')
-    const label = { passed: 'passed', failed: 'failed', skipped: 'skipped', 'needs-source': "needs the pull request's source", 'not-run': 'did not run' }
+    const label = { passed: 'passed', failed: 'failed', skipped: 'skipped', 'needs-source': "needs the pull request's source", 'not-comparable': 'cannot be compared', 'not-run': 'did not run' }
     for (const path of selection.run) {
         const r = results.get(path)
         let detail = ''
         if (r.status === 'passed') detail = `${r.cases} case${r.cases === 1 ? '' : 's'}${r.skipped ? `, ${r.skipped} skipped` : ''}`
         else if (r.status === 'skipped') detail = `every case skipped (${r.cases}), so nothing was compared`
-        else if (r.status === 'not-run') detail = r.detail
+        else if (r.status === 'not-run' || r.status === 'not-comparable') detail = r.detail
         else detail = r.failing.map((f) => `${f.name}: ${f.message}`).join('; ')
         const cell = (text) => text.replace(/\|/g, '\\|').replace(/\n/g, ' ')
         lines.push(`| ${cell(code(path))} | ${label[r.status]} | ${cell(detail)} |`)
@@ -426,6 +530,21 @@ export function main(argv = process.argv.slice(2), { cwd = process.cwd(), env = 
             const r = spawnSync('git', ['show', `HEAD:${e.path}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
             return r.status === 0 ? r.stdout : ''
         }).join('\n')
+        // The base's version of each changed source file, to tell a signature the pull request moved.
+        const baseSource = selection.source.filter((e) => e.status !== 'A' && e.status !== 'C').map((e) => {
+            const r = spawnSync('git', ['show', `${base}:${e.status === 'R' ? e.from : e.path}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+            return r.status === 0 ? r.stdout : ''
+        }).join('\n')
+        const composerAt = (ref) => {
+            const r = spawnSync('git', ['show', `${ref}:composer.json`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+            return r.status === 0 ? r.stdout : '{}'
+        }
+        const added = addedPrefixes(composerAt(base), composerAt('HEAD'))
+        const readAtHead = (path) => {
+            const r = spawnSync('git', ['show', `HEAD:${path}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+            return r.status === 0 ? r.stdout : null
+        }
+        const renamed = (output) => renamedClass(output, added, readAtHead)
         for (const step of overlayPlan(selection.source)) {
             if (step.op === 'delete') rmSync(join(tree, step.path), { recursive: true, force: true })
             else git(tree, 'checkout', base, '--', step.path)
@@ -448,7 +567,7 @@ export function main(argv = process.argv.slice(2), { cwd = process.cwd(), env = 
         for (const path of selection.run) {
             if (results.has(path) && results.get(path).status !== 'not-run') continue
             const alone = runTests(tree, opts, [path], junit)
-            results.set(path, alone.suites === null ? classifyAbort(alone.output, prSource) : classify(path, alone.suites, fqcn.get(path), prSource))
+            results.set(path, alone.suites === null ? classifyAbort(alone.output, prSource, baseSource, renamed) : classify(path, alone.suites, fqcn.get(path), prSource))
         }
         emit(renderReport({ base: shortBase, selection, results }), env, log)
         const notRun = selection.run.filter((path) => results.get(path).status === 'not-run')

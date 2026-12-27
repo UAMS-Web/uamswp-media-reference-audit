@@ -123,7 +123,7 @@ it('describes every verdict the plan can reach', function (): void {
 
     $verdicts = UAMS_MRA_Repoint::verdicts();
 
-    expect(array_keys($verdicts))->toBe(['identical', 'resized', 'differs', 'ambiguous', 'nolocal', 'unreachable', 'sideloaded', 'fetchfailed', 'toobig', 'rejected', 'crashed'])
+    expect(array_keys($verdicts))->toBe(['identical', 'resized', 'differs', 'ambiguous', 'missing', 'nolocal', 'unreachable', 'sideloaded', 'fetchfailed', 'toobig', 'rejected', 'crashed'])
         ->and(array_filter($verdicts, static fn ($text): bool => $text === '' || ! is_string($text)))->toBe([]);
 });
 
@@ -627,23 +627,45 @@ it('takes the first value of a content length sent twice', function (): void {
 
 // local_original_size() and local_size_file()
 
-it('does not measure a file it cannot read', function (): void {
-    [$dir] = repoint_scratch();
-    file_put_contents($dir.'locked.jpg', 'abcdef');
-    chmod($dir.'locked.jpg', 0000);
+/**
+ * Answers stat() the same way on every platform: Windows has no unreadable file and reports a directory as 0 bytes.
+ */
+final class RepointStatStream
+{
+    /** @var resource|null */
+    public $context;
+
+    /**
+     * @return array{mode: int, size: int}
+     */
+    public function url_stat(string $path): array
+    {
+        return [
+            'mode' => match ($path) {
+                'repoint-stat://locked' => 0100000,
+                'repoint-stat://directory' => 0040777,
+                default => 0100644,
+            },
+            'size' => 99,
+        ];
+    }
+}
+
+it('measures only what is both readable and a file', function (string $path, int $bytes): void {
+    stream_wrapper_register('repoint-stat', RepointStatStream::class);
 
     try {
-        when('get_attached_file')->justReturn($dir.'locked.jpg');
-        clearstatcache();
+        when('get_attached_file')->justReturn('repoint-stat://'.$path);
 
-        // A file with no permissions, as a user other than root sees one. Under plain PHPUnit the mutant
-        // that checks only the path returns 6 here; Pest's mutation stream wrapper cannot stat such a file.
-        expect(repoint_call('local_original_size', 1))->toBe(0);
+        expect(repoint_call('local_original_size', 1))->toBe($bytes);
     } finally {
-        chmod($dir.'locked.jpg', 0600);
-        repoint_clean($dir);
+        stream_wrapper_unregister('repoint-stat');
     }
-})->skip(PHP_OS_FAMILY === 'Windows' || (function_exists('posix_geteuid') && posix_geteuid() === 0), 'A file with no permissions is still readable on Windows and to root.');
+})->with([
+    'a readable file' => ['file', 99],
+    'a file with no permissions' => ['locked', 0],
+    'a directory that reports a size' => ['directory', 0],
+])->skip(function_exists('posix_geteuid') && posix_geteuid() === 0, 'Every file is readable to root.');
 
 it('measures the attachment file on disk, and says zero when it cannot', function (): void {
     [$dir] = repoint_scratch();
@@ -822,8 +844,10 @@ function repoint_classify(array $candidates, array $opts = []): array
     });
     when('wp_remote_retrieve_response_code')->alias(repoint_response_code(...));
     when('wp_remote_retrieve_header')->alias(repoint_response_header(...));
-    when('get_attached_file')->justReturn($dir.'hero.jpg');
-    when('wp_get_attachment_url')->justReturn(($opts['noUrl'] ?? false) ? false : 'https://site.example.edu/wp-content/uploads/2020/01/hero.jpg');
+    when('get_attached_file')->justReturn(array_key_exists('attached', $opts) ? $opts['attached'] : $dir.'hero.jpg');
+    /** @var list<int> $deleted */
+    $deleted = $opts['deleted'] ?? [];
+    when('wp_get_attachment_url')->alias(static fn (int $id): string|bool => (($opts['noUrl'] ?? false) || in_array($id, $deleted, true)) ? false : 'https://site.example.edu/wp-content/uploads/2020/01/hero.jpg');
     when('wp_get_attachment_metadata')->justReturn($opts['meta'] ?? false);
 
     /** @var array{verdict: string, local_id: int, remote_bytes: int, local_bytes: int, target_url: string} $result */
@@ -881,11 +905,41 @@ it('gives differs when the original has another size', function (int $remote, st
     'a smaller remote file' => [3, 'abcdefg'],
 ]);
 
-it('gives differs for an original that cannot be read, since zero bytes is not the remote size', function (): void {
-    [$result] = repoint_classify([5], ['remote' => 7]);
+it('gives missing for an original that is not on the server, and never asks the other host', function (string $url): void {
+    [$result, $log] = repoint_classify([5], ['url' => $url, 'remote' => 7, 'meta' => ['sizes' => []]]);
 
-    expect($result['verdict'])->toBe('differs')
-        ->and($result['local_bytes'])->toBe(0);
+    expect($result)->toBe(['verdict' => 'missing', 'local_id' => 5, 'remote_bytes' => 0, 'local_bytes' => 0, 'target_url' => ''])
+        ->and($log->head)->toBe(0);
+})->with([
+    'full size' => ['https://old.example.edu/wp-content/uploads/2020/01/hero.jpg'],
+    'sized' => [MATCH_URL],
+]);
+
+it('gives missing for an attachment with no file at all', function (mixed $file): void {
+    [$result] = repoint_classify([5], ['remote' => 7, 'attached' => $file]);
+
+    expect($result['verdict'])->toBe('missing');
+})->with([
+    'none recorded' => [false],
+    'an empty path' => [''],
+]);
+
+it('acts on a generated size that is on the server although the original is not', function (): void {
+    [$result] = repoint_classify([5], [
+        'url' => MATCH_URL,
+        'remote' => 4,
+        'files' => ['hero-300x200.jpg' => 'wxyz'],
+        'meta' => ['sizes' => [['file' => 'hero-300x200.jpg', 'width' => 300, 'height' => 200]]],
+    ]);
+
+    expect($result['verdict'])->toBe('identical');
+});
+
+it('does not count a deleted attachment toward ambiguous', function (): void {
+    [$result] = repoint_classify([4, 5], ['remote' => 3, 'original' => 'abc', 'deleted' => [4]]);
+
+    expect($result['verdict'])->toBe('identical')
+        ->and($result['local_id'])->toBe(5);
 });
 
 it('does not take an empty remote file for a missing one', function (): void {
@@ -965,13 +1019,15 @@ it('reads the index result as a whole number', function (): void {
     expect($result['local_id'])->toBe(5);
 });
 
-it('gives an empty target when WordPress has no URL for the attachment', function (): void {
-    [$result] = repoint_classify([5], ['remote' => 3, 'original' => 'abc', 'noUrl' => true]);
-    [$sized] = repoint_classify([5], ['url' => MATCH_URL, 'remote' => 3, 'original' => 'abc', 'noUrl' => true, 'meta' => ['sizes' => []]]);
+it('gives nolocal for an attachment that has no URL, as one deleted since the scan has, and never asks the other host', function (string $url): void {
+    [$result, $log] = repoint_classify([5], ['url' => $url, 'remote' => 3, 'original' => 'abc', 'noUrl' => true, 'meta' => ['sizes' => []]]);
 
-    expect($result['target_url'])->toBe('')
-        ->and($sized['target_url'])->toBe('');
-});
+    expect($result)->toBe(['verdict' => 'nolocal', 'local_id' => 0, 'remote_bytes' => 0, 'local_bytes' => 0, 'target_url' => ''])
+        ->and($log->head)->toBe(0);
+})->with([
+    'full size' => ['https://old.example.edu/wp-content/uploads/2020/01/hero.jpg'],
+    'sized' => [MATCH_URL],
+]);
 
 // counts() and applied_counts()
 

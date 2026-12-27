@@ -18,15 +18,31 @@ class UAMS_MRA_Index
      * are stacked. Backslashes are read as separators on every platform.
      *
      * @param  scalar|null  $file  Relative or absolute path or URL fragment; any other value is cast to a string.
+     * @param  bool  $is_file_name  Whether the value names a stored file, where `?` and `#` are part of the name.
+     *                              A full URL is still read as a URL.
      * @return array{string, string} {path_norm, base_norm}
      */
-    public static function normalize($file): array
+    public static function normalize($file, bool $is_file_name = false): array
     {
         $file = (string) $file;
-        // preg_replace() returns null only on a regex engine failure, and rawurldecode() reads null as the empty string, so the cast changes nothing.
-        // @pest-mutate-ignore:RemoveStringCast
-        $file = (string) preg_replace('#[?\#].*$#', '', $file);
-        $file = rawurldecode($file);
+        // In a URL, `?` and `#` start a query string and a fragment. Some sites store a full URL as the file.
+        if (! $is_file_name || str_contains($file, '://')) {
+            // preg_replace() returns null only on a regex engine failure, and rawurldecode() reads null as the empty string, so the cast changes nothing.
+            // @pest-mutate-ignore:RemoveStringCast
+            $file = (string) preg_replace('#[?\#].*$#', '', $file);
+        }
+
+        // A decoded Latin-1 escape such as `%E9` is not UTF-8, and `$wpdb` refuses a whole query that carries it.
+        // PHP 8.3's `mb_substr()` replaces such a byte and 8.2's keeps it, so it is replaced here for both. Not with
+        // the default `?`: a second pass over the result would cut the name there as a query string.
+        $substitute = mb_substitute_character();
+        mb_substitute_character(0x5F);
+        $file = mb_scrub(rawurldecode($file), 'UTF-8');
+        mb_substitute_character($substitute);
+        // A `?` or `#` that was written as an escape is part of the name. A base name is normalized again when it is
+        // looked up, so left in place the second pass would cut the name there. The stand-in is `*`, which WordPress
+        // strips from an uploaded name, so it cannot make the name match a different file.
+        $file = str_replace(['?', '#'], '*', $file);
 
         // One separator, whatever the source wrote: dirname() and basename() read a
         // backslash as one only on Windows, so left alone the same value would split
@@ -122,6 +138,9 @@ class UAMS_MRA_Index
      * @param  int  $after  Last attachment ID processed.
      * @param  int  $limit  Batch size.
      * @return array{int, int} {count, last_id}
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the attachments cannot be read.
+     * @throws UAMS_MRA_Scan_Write_Exception When the index cannot be written.
      */
     public static function build_batch($after, $limit): array
     {
@@ -129,7 +148,7 @@ class UAMS_MRA_Index
         /** @var wpdb $wpdb */
 
         /** @var list<object{ID: string, file: string|null}> $rows */
-        $rows = $wpdb->get_results(
+        $rows = self::checked_read($wpdb->get_results(
             $wpdb->prepare(
                 "SELECT p.ID, pm.meta_value AS file
 				 FROM %i p
@@ -142,7 +161,7 @@ class UAMS_MRA_Index
                 $after,
                 $limit
             )
-        );
+        ), 'the attachments to build %s');
 
         if (empty($rows)) {
             return [0, $after];
@@ -161,10 +180,10 @@ class UAMS_MRA_Index
                 // @pest-mutate-ignore:RemoveIntegerCast
                 /** @var scalar|null $stored_file */
                 $stored_file = get_post_meta((int) $row->ID, '_wp_attached_file', true);
-                $file = (string) $stored_file;
+                $file = $stored_file;
             }
 
-            [$path_norm, $base_norm] = self::normalize($file);
+            [$path_norm, $base_norm] = self::normalize($file, true);
 
             $values[] = '(%d,%s,%s)';
             $args[] = (int) $row->ID;
@@ -176,8 +195,16 @@ class UAMS_MRA_Index
         // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds the fixed `%d`/`%s` tuples, and the table name and every value are bound through `prepare()`.
         /** @var string $statement */
         $statement = $wpdb->prepare($sql, UAMS_MRA_Store::index_table(), ...$args);
-        $wpdb->query($statement);
+        $written = $wpdb->query($statement);
         // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+
+        // An attachment with no index row cannot be matched by path, so it would look unreferenced.
+        if ($written === false) {
+            $table = UAMS_MRA_Store::index_table();
+
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is never printed as it stands: the screen passes it through `esc_html()`, and WP-CLI prints plain text.
+            throw new UAMS_MRA_Scan_Write_Exception($table, sprintf('Could not write %s: %s', $table, $wpdb->last_error !== '' ? $wpdb->last_error : 'the query was empty'));
+        }
 
         return [count($rows), $last_id];
     }
@@ -192,6 +219,8 @@ class UAMS_MRA_Index
      * @param  array  $candidates  Raw path or URL fragments.
      * @param  array<int, string>  $candidates
      * @return list<int> Attachment IDs.
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the index cannot be read.
      */
     public static function resolve_paths(array $candidates): array
     {
@@ -211,11 +240,13 @@ class UAMS_MRA_Index
      *
      * Same matching as resolve_paths(), but the caller gets to see which
      * candidate produced which attachments. The render step needs that to say
-     * *where* a file it recognised was being served from.
+     * *where* a file it recognized was being served from.
      *
      * @param  array  $candidates  Raw path or URL fragments.
      * @param  array<int, string>  $candidates
      * @return array<string, list<int>> base_norm => array of attachment IDs.
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the index cannot be read.
      */
     public static function resolve_map(array $candidates): array
     {
@@ -228,9 +259,14 @@ class UAMS_MRA_Index
         $bases = [];
 
         foreach ($candidates as $candidate) {
-            [, $base_norm] = self::normalize($candidate);
-            if ($base_norm !== '') {
-                $bases[$base_norm] = true;
+            // Both readings: the URL's, and the whole text as a file name, for a link that writes a name's `#` or `?`
+            // without escaping it. An extra match only marks one more file as used.
+            foreach ([false, true] as $is_file_name) {
+                [, $base_norm] = self::normalize($candidate, $is_file_name);
+
+                if ($base_norm !== '') {
+                    $bases[$base_norm] = $base_norm;
+                }
             }
         }
 
@@ -242,13 +278,13 @@ class UAMS_MRA_Index
         $out = [];
 
         // Chunk to keep the IN() lists inside packet limits.
-        foreach (array_chunk(array_keys($bases), 400) as $chunk) {
+        foreach (array_chunk($bases, 400) as $chunk) {
             /** @var literal-string $placeholders */
-            $placeholders = implode(',', array_fill(0, count($chunk), '%s'));
+            $placeholders = rtrim(str_repeat('%s,', count($chunk)), ',');
             $sql = "SELECT attachment_id, base_norm FROM %i WHERE base_norm IN ({$placeholders})";
             // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%s` per bound base name, and the table name and every name are bound through `prepare()`.
             /** @var list<object{attachment_id: string, base_norm: string}> $found_rows */
-            $found_rows = $wpdb->get_results($wpdb->prepare($sql, UAMS_MRA_Store::index_table(), ...$chunk));
+            $found_rows = self::checked_read($wpdb->get_results($wpdb->prepare($sql, UAMS_MRA_Store::index_table(), ...$chunk)), '%s');
             // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
             foreach ($found_rows as $row) {
                 $out[$row->base_norm][] = (int) $row->attachment_id;
@@ -264,12 +300,14 @@ class UAMS_MRA_Index
      * @param  array  $ids  Candidate IDs.
      * @param  array<int, float|int|string>  $ids
      * @return list<int>
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the index cannot be read.
      */
     public static function filter_attachment_ids(array $ids): array
     {
         global $wpdb;
         /** @var wpdb $wpdb */
-        $ids = array_values(array_unique(array_filter(array_map(intval(...), $ids))));
+        $ids = array_unique(array_filter(array_map(intval(...), $ids)));
         if ($ids === []) {
             return [];
         }
@@ -277,11 +315,11 @@ class UAMS_MRA_Index
         $out = [];
         foreach (array_chunk($ids, 500) as $chunk) {
             /** @var literal-string $placeholders */
-            $placeholders = implode(',', array_fill(0, count($chunk), '%d'));
+            $placeholders = rtrim(str_repeat('%d,', count($chunk)), ',');
             $sql = "SELECT attachment_id FROM %i WHERE attachment_id IN ({$placeholders})";
             // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- the query holds one `%d` per bound ID, and the table name and every ID are bound through `prepare()`.
             /** @var list<string> $found */
-            $found = $wpdb->get_col($wpdb->prepare($sql, UAMS_MRA_Store::index_table(), ...$chunk));
+            $found = self::checked_read($wpdb->get_col($wpdb->prepare($sql, UAMS_MRA_Store::index_table(), ...$chunk)), '%s');
             // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
             foreach ($found as $id) {
                 $out[] = (int) $id;
@@ -289,5 +327,31 @@ class UAMS_MRA_Index
         }
 
         return $out;
+    }
+
+    /**
+     * Pass a successful read through, or throw on a failed one.
+     *
+     * A failed query returns an empty list, the same as one that matched nothing, and here that would leave a
+     * referenced file looking unreferenced. So the database error is read as well.
+     *
+     * @param  mixed  $rows  What `get_results()` or `get_col()` returned.
+     * @param  string  $what  What was being read, with `%s` where the index table is named.
+     * @return array<mixed>
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the read failed.
+     */
+    private static function checked_read(mixed $rows, string $what): array
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+        if (! is_array($rows) || $wpdb->last_error !== '') {
+            $table = UAMS_MRA_Store::index_table();
+
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is never printed as it stands: the screen passes it through `esc_html()`, and WP-CLI prints plain text.
+            throw new UAMS_MRA_Scan_Read_Exception($table, sprintf('Could not read %s: %s', sprintf($what, $table), $wpdb->last_error !== '' ? $wpdb->last_error : 'the query was empty'));
+        }
+
+        return $rows;
     }
 }

@@ -103,7 +103,7 @@ final class PluginFileTest extends IntegrationTestCase
 
     public function test_loading_the_file_defines_the_constants(): void
     {
-        $this->assertSame(dirname(__DIR__, 2).'/uamswp-media-reference-audit.php', UAMS_MRA_FILE);
+        $this->assertSame(wp_normalize_path(dirname(__DIR__, 2).'/uamswp-media-reference-audit.php'), wp_normalize_path(UAMS_MRA_FILE));
         $this->assertSame(plugin_dir_path(UAMS_MRA_FILE), constant('UAMS_MRA_DIR'));
         $this->assertSame(plugin_dir_url(UAMS_MRA_FILE), UAMS_MRA_URL);
         $this->assertSame('manage_options', UAMS_MRA_CAP);
