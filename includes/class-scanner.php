@@ -1,5 +1,7 @@
 <?php
 
+use WpOrg\Requests\Response;
+
 /**
  * Batched reference scanner.
  */
@@ -1677,6 +1679,9 @@ class UAMS_MRA_Scanner
      * look, because treating a failed request as "not on the page" would delete
      * live files whenever the site was briefly unreachable.
      *
+     * Redirects are followed, and the address that answered decides. A login
+     * screen or a home page answers 200 as well, and it is not the page asked for.
+     *
      * @param  string  $url  Permalink.
      * @param  string  $token  Per scan cache-busting token.
      */
@@ -1720,11 +1725,50 @@ class UAMS_MRA_Scanner
             return null;
         }
 
+        // A plugin that answers in place of the HTTP API leaves this out, and then no redirect was followed.
+        /** @var array<string, mixed> $parts */
+        $parts = $response;
+        $answer = $parts['http_response'] ?? null;
+
+        if ($answer instanceof WP_HTTP_Requests_Response) {
+            $final = $answer->get_response_object();
+            // The first request is the last entry, and there is none without a redirect. Its address is
+            // compared rather than the permalink, because the HTTP library rewrites every address it requests.
+            /** @var array<int, Response> $history */
+            $history = $final->history;
+            $first = end($history);
+
+            if ($first && self::page_key($final->url) !== self::page_key($first->url)) {
+                return null;
+            }
+        }
+
         // The value is already a string here, or PHP coerces it the same way, so the cast changes nothing.
         // @pest-mutate-ignore:RemoveStringCast
         $body = (string) wp_remote_retrieve_body($response);
 
         return trim($body) === '' ? null : $body;
+    }
+
+    /**
+     * What identifies a page in its address, for telling whether a redirect left it.
+     *
+     * The scheme, a leading `www.`, the slash that ends the path, a fragment and
+     * the scan's own token are left out, because a site redirects between those
+     * forms of one address. The query stays in: `?page_id=7` names a page.
+     *
+     * @param  string  $url  Address, as the HTTP library writes it.
+     */
+    protected static function page_key($url): string
+    {
+        // preg_replace() returns null only on a regex engine failure, which these patterns cannot cause on an address, so the cast changes nothing.
+        // owner: @joshdaugherty, review: 2027-01-26
+        // @pest-mutate-ignore:RemoveStringCast
+        return (string) preg_replace(
+            ['/#.*$/', '#^https?://(?:www\.)?#', '#/(?=\?|$)#'],
+            '',
+            remove_query_arg('uams-mra-check', $url)
+        );
     }
 
     /* ---------------------------------------------------------------------
