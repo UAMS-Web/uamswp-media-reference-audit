@@ -627,23 +627,45 @@ it('takes the first value of a content length sent twice', function (): void {
 
 // local_original_size() and local_size_file()
 
-it('does not measure a file it cannot read', function (): void {
-    [$dir] = repoint_scratch();
-    file_put_contents($dir.'locked.jpg', 'abcdef');
-    chmod($dir.'locked.jpg', 0000);
+/**
+ * Answers stat() the same way on every platform: Windows has no unreadable file and reports a directory as 0 bytes.
+ */
+final class RepointStatStream
+{
+    /** @var resource|null */
+    public $context;
+
+    /**
+     * @return array{mode: int, size: int}
+     */
+    public function url_stat(string $path): array
+    {
+        return [
+            'mode' => match ($path) {
+                'repoint-stat://locked' => 0100000,
+                'repoint-stat://directory' => 0040777,
+                default => 0100644,
+            },
+            'size' => 99,
+        ];
+    }
+}
+
+it('measures only what is both readable and a file', function (string $path, int $bytes): void {
+    stream_wrapper_register('repoint-stat', RepointStatStream::class);
 
     try {
-        when('get_attached_file')->justReturn($dir.'locked.jpg');
-        clearstatcache();
+        when('get_attached_file')->justReturn('repoint-stat://'.$path);
 
-        // A file with no permissions, as a user other than root sees one. Under plain PHPUnit the mutant
-        // that checks only the path returns 6 here; Pest's mutation stream wrapper cannot stat such a file.
-        expect(repoint_call('local_original_size', 1))->toBe(0);
+        expect(repoint_call('local_original_size', 1))->toBe($bytes);
     } finally {
-        chmod($dir.'locked.jpg', 0600);
-        repoint_clean($dir);
+        stream_wrapper_unregister('repoint-stat');
     }
-})->skip(PHP_OS_FAMILY === 'Windows' || (function_exists('posix_geteuid') && posix_geteuid() === 0), 'A file with no permissions is still readable on Windows and to root.');
+})->with([
+    'a readable file' => ['file', 99],
+    'a file with no permissions' => ['locked', 0],
+    'a directory that reports a size' => ['directory', 0],
+])->skip(function_exists('posix_geteuid') && posix_geteuid() === 0, 'Every file is readable to root.');
 
 it('measures the attachment file on disk, and says zero when it cannot', function (): void {
     [$dir] = repoint_scratch();
