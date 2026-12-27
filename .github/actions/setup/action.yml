@@ -1,6 +1,10 @@
 name: Set up PHP and Composer
 description: Install PHP (8.4 by default), restore the Composer cache, and install the locked dependencies for the root and, on request, for the Integration suite. Run after actions/checkout.
 
+# The `code-quality` skill's `templates/setup-action.yml`, with one addition: the `integration` input and its
+# install step, because the Integration suite has its own Composer setup (WordPress supports PHPUnit 9 only).
+# The cache key reads that setup's lock file too, for the same reason.
+
 inputs:
   php-version:
     description: The PHP version to install.
@@ -9,7 +13,15 @@ inputs:
   integration:
     description: Also install the Integration suite's own Composer setup (tests/Integration).
     required: false
-    default: 'true'
+    default: 'false'
+  coverage:
+    description: The coverage driver to install, as shivammathur/setup-php names it. `none` for every job except the one that runs mutation testing, which passes `pcov`.
+    required: false
+    default: none
+  extensions:
+    description: The PHP extensions to enable, as shivammathur/setup-php names them, separated by commas. The default is the set a Windows leg is missing and a locked package requires (`fileinfo`, `gd`, `zip`); a Linux or macOS runner already has them. Add one a package needs by listing it after these, as in `fileinfo, gd, zip, intl`.
+    required: false
+    default: fileinfo, gd, zip
 
 runs:
   using: composite
@@ -18,7 +30,8 @@ runs:
       uses: shivammathur/setup-php@v2
       with:
         php-version: ${{ inputs.php-version }}
-        coverage: none
+        coverage: ${{ inputs.coverage }}
+        extensions: ${{ inputs.extensions }}
         tools: composer:v2
 
     - name: Determine Composer cache directory

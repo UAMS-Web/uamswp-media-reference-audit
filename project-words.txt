@@ -129,6 +129,7 @@ deptweb
 dialable
 Disambiguator
 Disjointness
+Divi
 dlopen
 DOAU
 docaptions
@@ -142,6 +143,7 @@ educationtype
 EFTYPE
 eget
 Elavon
+Elementor
 elif
 elit
 emptycache
@@ -352,6 +354,7 @@ NODEFDTD
 NOERROR
 noexec
 NOIMPLIED
+nolocal
 NOMINATIM
 nonbinary
 nondeterministically
@@ -481,6 +484,9 @@ repointing
 repoints
 reprocessings
 requirable
+rescan
+rescanned
+rescanning
 researcherid
 resizer
 resolv
@@ -504,11 +510,14 @@ settingsscreen
 sfwd
 shapetype
 Shivam
+shivammathur
 shopt
 shortpixel
 showinfo
 shpat
 Shuffield
+sideload
+sideloaded
 sigalrm
 simplexml
 singleproduct
@@ -555,6 +564,7 @@ swappability
 symfony
 symfony's
 szepeviktor
+tablenav
 tablepress
 targetless
 tasklist
@@ -586,13 +596,16 @@ uamsbaptist
 uamsdev
 uamshealth
 uamshealthmu
+UAMSMRA
 uamsnow
 uamspeople
+uamswp
 uamswppusher
 uasys
 ueberdosis
 ugrep
 Ultracode
+umeta
 uncast
 uncompilable
 uncomputed
@@ -620,6 +633,8 @@ unserialized
 unserializes
 unsets
 unslash
+unslashed
+unslashes
 unstarted
 unstored
 unstub
@@ -658,6 +673,7 @@ wcag
 webauthn
 webonyx
 webp
+widefat
 wistia
 womenscenter
 worklist
@@ -668,6 +684,7 @@ wpcs
 wpdb
 WPINC
 wplang
+wpmu
 wpnonce
 wppusher
 wptests

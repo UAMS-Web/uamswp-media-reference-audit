@@ -520,7 +520,7 @@ class UAMS_MRA_Archive
         $header = ['attachment_id', 'path_in_zip', 'bytes', 'title', 'mime', 'uploaded', 'parent_id', 'alt_text', 'decision', 'note'];
 
         // $escape is passed explicitly: PHP 8.4 deprecates leaving it out and
-        // PHP 9 changes its default. '' is the RFC 4180 behaviour and is
+        // PHP 9 changes its default. '' is the RFC 4180 behavior and is
         // accepted back to PHP 7.0. Left implicit, the deprecation notice
         // prints into the AJAX response and breaks the JSON the progress bar
         // reads -- the archive would look like it failed when it had not.
