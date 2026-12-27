@@ -5,7 +5,7 @@
  *
  * tests/Integration/phpunit.xml's bootstrap. The Integration suite has its own
  * Composer setups, here and in tests/IntegrationFloor (PHPUnit 9.6, wp-phpunit, the polyfills),
- * separate from the root's Pest 5, so this file loads one of their autoloaders
+ * separate from the root's Pest 5, so this file loads the autoloader of one of them
  * and never the root's. Configuration comes from WP_TESTS_* environment
  * variables, read in tests/Integration/wp-tests-config.php.
  */
