@@ -423,6 +423,114 @@ final class ArchiveTest extends IntegrationTestCase
         $zip->close();
     }
 
+    /**
+     * Make an image whose attached file is the `-scaled` copy of a larger upload.
+     *
+     * @return array{id: int, upload: string} The attachment, and the path of the full-size upload.
+     */
+    private function scaledImage(string $name, string $scaled, string $full): array
+    {
+        $id = $this->attachment($name.'.jpg', $full);
+        $upload = (string) get_attached_file($id);
+        // As WordPress does it: the copy is written beside the upload and becomes the attached file.
+        $copy = substr($upload, 0, -4).'-scaled.jpg';
+        file_put_contents($copy, $scaled);
+        $this->files[] = $copy;
+        update_attached_file($id, $copy);
+        wp_update_attachment_metadata($id, ['original_image' => basename($upload)]);
+
+        return ['id' => $id, 'upload' => $upload];
+    }
+
+    /**
+     * The path in the zip of the full-size upload behind a `-scaled` file.
+     */
+    private function uploadOf(int $id): string
+    {
+        return str_replace('-scaled.jpg', '.jpg', $this->relative($id));
+    }
+
+    public function test_a_scaled_image_goes_in_with_the_full_size_upload_it_was_made_from(): void
+    {
+        ['id' => $id] = $this->scaledImage('harbor', 'scaled', 'the full size upload');
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($id), $this->uploadOf($id), 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame(1, $job['files'], 'one selected file, whatever it holds on disk');
+        $this->assertSame(6 + 20, $job['bytes']);
+        $this->assertSame([], $job['skipped']);
+        $this->assertSame(2, $job['parts'][1]['files']);
+
+        $rows = array_map(static fn (array $row): array => array_slice($row, 0, 3), array_slice($this->manifest($job, 1), 1));
+        $this->assertSame([[(string) $id, $this->relative($id), '6'], [(string) $id, $this->uploadOf($id), '20']], $rows);
+    }
+
+    public function test_an_image_that_was_never_scaled_goes_in_once(): void
+    {
+        $id = $this->attachment('small.jpg', 'small');
+        UAMS_MRA_Archive::start([$id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($id), 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame(5, $job['bytes']);
+        $this->assertCount(2, $this->manifest($job, 1));
+    }
+
+    public function test_whichever_file_of_a_scaled_image_is_left_on_disk_is_archived(): void
+    {
+        $no_upload = $this->scaledImage('kept', 'scaled', 'full');
+        unlink($no_upload['upload']);
+        $no_scaled = $this->scaledImage('lost', 'scaled', 'full');
+        unlink((string) get_attached_file($no_scaled['id']));
+        UAMS_MRA_Archive::start([$no_upload['id'], $no_scaled['id']]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($no_upload['id']), $this->uploadOf($no_scaled['id']), 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame(2, $job['files']);
+        $this->assertSame([], $job['skipped']);
+    }
+
+    public function test_the_two_files_of_a_scaled_image_share_a_part(): void
+    {
+        $first = $this->attachment('first.jpg', str_repeat('a', 4000));
+        ['id' => $id] = $this->scaledImage('second', str_repeat('b', 1000), str_repeat('c', 4000));
+        // The first file and the scaled copy would fit one part. The upload would not go in with them.
+        add_filter('uams_mra_archive_part_bytes', static fn (): int => 7000);
+        UAMS_MRA_Archive::start([$first, $id]);
+
+        $job = $this->finish();
+
+        $this->assertSame([$this->relative($first), 'manifest.csv'], $this->entries($job, 1));
+        $this->assertSame([$this->relative($id), $this->uploadOf($id), 'manifest.csv'], $this->entries($job, 2));
+    }
+
+    public function test_an_image_whose_upload_goes_missing_during_the_build_is_reported(): void
+    {
+        ['id' => $id, 'upload' => $upload] = $this->scaledImage('vanishing', 'scaled', 'full');
+        $next = $this->attachment('zz-next.txt', 'next');
+        // The alternative text is read for the first manifest row, before the second file is added.
+        add_filter('get_post_metadata', static function (mixed $value, int $object, string $key) use ($id, $upload): mixed {
+            if ($object === $id && $key === '_wp_attachment_image_alt' && is_file($upload)) {
+                unlink($upload);
+            }
+
+            return $value;
+        }, 10, 3);
+        UAMS_MRA_Archive::start([$id, $next]);
+
+        $job = UAMS_MRA_Archive::step();
+
+        $this->assertIsArray($job);
+        $this->assertTrue($job['done']);
+        $this->assertSame([$id], $job['skipped']);
+        $this->assertSame(1, $job['files']);
+        $this->assertSame([$this->relative($id), $this->relative($next), 'manifest.csv'], $this->entries($job, 1));
+    }
+
     public function test_the_job_records_each_part_with_its_size_and_count(): void
     {
         $a = $this->attachment('one.txt', 'one');

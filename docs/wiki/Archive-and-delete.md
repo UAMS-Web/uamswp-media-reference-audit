@@ -24,6 +24,11 @@ type, upload date, parent, alt text, decision, and note: enough to put a file
 back deliberately. Generated image sizes are left out because WordPress rebuilds
 those, and on a library of PDFs and video they would be dead weight.
 
+WordPress keeps two files for a very large image: the upload, and a smaller copy
+with `-scaled` in its name, which is the one the site uses. Both go into the
+archive, in the same part, each with its own line in the manifest under the same
+ID. To put such an image back at full size, use the file without `-scaled`.
+
 Archives live in `wp-content/uploads/uams-mra-archives/` behind an unguessable
 folder name, an `.htaccess` deny, and a capability check on the download itself,
 they are never served directly. They are deleted automatically after a day, when
