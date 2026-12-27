@@ -788,6 +788,7 @@ class UAMS_MRA_Repoint
         foreach ($rows as $row) {
             $original = self::original_url($row->url);
             // preg_replace() returns null only on a regex engine failure, and an array key reads null as the empty string, so the cast changes nothing.
+            // owner: @joshdaugherty, review: 2027-01-26
             // @pest-mutate-ignore:RemoveStringCast
             $file = (string) preg_replace('#^https?://#i', '', $original);
 
