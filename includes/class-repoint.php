@@ -703,8 +703,6 @@ class UAMS_MRA_Repoint
     {
         $path = get_attached_file($attachment_id);
 
-        // Only a file that exists and cannot be read tells the path check from the readable check, and Pest's mutation stream wrapper cannot stat one, so no unit test can kill it there. Under plain PHPUnit it returns 6 for a mode-0 file where the code returns 0.
-        // @pest-mutate-ignore:BooleanAndToBooleanOr
         $readable = $path && is_readable($path);
 
         // filesize() returns an integer for a file that passed is_file(), and the return type is int, so the cast changes nothing.
