@@ -970,6 +970,52 @@ class UAMS_MRA_Scanner
     }
 
     /**
+     * Read the status of each post the given files are attached to.
+     *
+     * @param  array  $rows  Attachment rows.
+     * @param  list<object{post_parent: string}>  $rows
+     * @return array<int, string> Post status by post ID, without the posts that no longer exist.
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the read failed.
+     */
+    protected static function parent_statuses(array $rows): array
+    {
+        global $wpdb;
+        /** @var wpdb $wpdb */
+
+        /** @var list<string> $parent_values */
+        $parent_values = wp_list_pluck($rows, 'post_parent');
+        // An unattached file has the parent `0`, which array_filter() drops, so a batch with no attached file skips the query.
+        $parents = array_filter($parent_values);
+        if ($parents === []) {
+            return [];
+        }
+
+        // The list keys are never read.
+        // @pest-mutate-ignore:UnwrapArrayValues
+        $parents = array_values(array_unique($parents));
+        // Only the number of placeholders matters, because the start index of the filled array is dropped when the list is joined.
+        // @pest-mutate-ignore:IncrementInteger
+        // @pest-mutate-ignore:DecrementInteger
+        /** @var literal-string $placeholders */
+        $placeholders = implode(',', array_fill(0, count($parents), '%d'));
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- the placeholder list is built from `%d` and has one entry per ID bound.
+        /** @var list<object{ID: string, post_status: string}> $parent_rows */
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+        $parent_rows = self::read_rows($wpdb->get_results($wpdb->prepare("SELECT ID, post_status FROM %i WHERE ID IN ({$placeholders})", $wpdb->posts, ...$parents)), $wpdb->posts);
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+
+        $statuses = [];
+        foreach ($parent_rows as $parent_row) {
+            // An array key reads a numeric string as the same integer.
+            // @pest-mutate-ignore:RemoveIntegerCast
+            $statuses[(int) $parent_row->ID] = $parent_row->post_status;
+        }
+
+        return $statuses;
+    }
+
+    /**
      * Write one batch of final results.
      *
      * @param  array  $state  State.
@@ -1039,32 +1085,7 @@ class UAMS_MRA_Scanner
             $counts[$counted_id] = [$counted_total, $counted_strong];
         }
 
-        $parent_statuses = [];
-        /** @var list<string> $parent_values */
-        $parent_values = wp_list_pluck($rows, 'post_parent');
-        // An unattached file has the parent `0`, which array_filter() drops, so a batch with no attached file skips the query.
-        $parents = array_filter($parent_values);
-        if ($parents !== []) {
-            // A repeated ID in the IN list matches the same row, and the list keys are never read.
-            // @pest-mutate-ignore:UnwrapArrayValues
-            // @pest-mutate-ignore:UnwrapArrayUnique
-            $parents = array_values(array_unique($parents));
-            // Only the number of placeholders matters, because the start index of the filled array is dropped when the list is joined.
-            // @pest-mutate-ignore:IncrementInteger
-            // @pest-mutate-ignore:DecrementInteger
-            /** @var literal-string $placeholders */
-            $placeholders = implode(',', array_fill(0, count($parents), '%d'));
-            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- the placeholder list is built from `%d` and has one entry per ID bound.
-            /** @var list<object{ID: string, post_status: string}> $parent_rows */
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-            $parent_rows = self::read_rows($wpdb->get_results($wpdb->prepare("SELECT ID, post_status FROM %i WHERE ID IN ({$placeholders})", $wpdb->posts, ...$parents)), $wpdb->posts);
-            foreach ($parent_rows as $parent_row) {
-                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-                // An array key reads a numeric string as the same integer.
-                // @pest-mutate-ignore:RemoveIntegerCast
-                $parent_statuses[(int) $parent_row->ID] = $parent_row->post_status;
-            }
-        }
+        $parent_statuses = self::parent_statuses($rows);
 
         /** @var list<literal-string> $values */
         $values = [];
