@@ -1624,7 +1624,8 @@ final class RepointJobsTest extends IntegrationTestCase
 
         $this->assertSame([['HEAD', $secure], ['GET', $secure]], $this->asked(), 'the request ends with the failed download');
         $this->assertSame(['sideload', 0, 0, 0], [$job['phase'], $job['done'], $job['applied'], $job['failed']]);
-        $this->assertSame([$plain, 'https://old.example.edu/u/next.pdf'], array_column($job['queue'] ?? [], 'url'));
+        $this->assertIsArray($job['queue']);
+        $this->assertSame([$plain, 'https://old.example.edu/u/next.pdf'], array_column($job['queue'], 'url'));
         $row = $this->stored($this->firstRowId($secure));
         $this->assertSame(['nolocal', '0', ''], [$row['verdict'], $row['local_id'], $row['target_url']]);
 
