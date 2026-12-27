@@ -60,6 +60,8 @@ parameters:
     excludePaths:
         analyse:
             - tests/Integration/vendor
+            # The floor setup's vendor/, which only CI needs installed: `(?)` allows it to be absent.
+            - tests/IntegrationFloor/vendor (?)
             # Declares stand-ins for WordPress and WP-CLI functions in the global namespace,
             # which would replace the real stubs for every other file.
             - tests/Support/load-plugin-with-wp-cli.php

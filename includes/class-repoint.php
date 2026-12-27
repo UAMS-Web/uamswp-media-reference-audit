@@ -1039,7 +1039,7 @@ class UAMS_MRA_Repoint
             'tmp_name' => $tmp,
         ];
 
-        // Thumbnailing decompresses the whole image into memory, and PHP running
+        // Making thumbnails decompresses the whole image into memory, and PHP running
         // out mid-way is a fatal error no try/catch can see -- the request just
         // dies and the browser is left with nothing. So the cost is worked out
         // beforehand and the resizing skipped when it will not fit.

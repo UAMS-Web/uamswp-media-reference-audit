@@ -14,6 +14,7 @@
 # Static analysis cache (phpstan.neon.dist tmpDir)
 /.phpstan/
 /tests/Integration/vendor/
+/tests/IntegrationFloor/vendor/
 .phpunit.result.cache
 
 # Ephemeral worktrees (the worktrees rule).
