@@ -20,7 +20,10 @@ use UAMS_MRA_Scanner;
 use UAMS_MRA_Store;
 use UamswpMediaReferenceAudit\Tests\Support\IntegrationTestCase;
 use WP_Error;
+use WP_HTTP_Requests_Response;
 use wpdb;
+use WpOrg\Requests\Iri;
+use WpOrg\Requests\Response;
 
 final class ScannerStepsTest extends IntegrationTestCase
 {
@@ -1794,6 +1797,107 @@ final class ScannerStepsTest extends IntegrationTestCase
 
         $this->serve(fn (): array => $this->reply(200, "  <p>x</p>\n"));
         $this->same("  <p>x</p>\n", $this->fetch());
+    }
+
+    /**
+     * An answer from the HTTP library, which rewrites every address it requests.
+     */
+    private function libraryAnswer(string $address): Response
+    {
+        $answer = new Response;
+        $answer->url = (string) (new Iri($address))->uri;
+
+        return $answer;
+    }
+
+    /**
+     * A 200 response as the HTTP API gives it when the page at `$address` answered.
+     *
+     * @param  list<string>  $before  Addresses that redirected, the first one requested last, as the library keeps them.
+     * @return array<string, mixed>
+     */
+    private function answeredFrom(string $address, array $before, string $body = '<p>page</p>'): array
+    {
+        $raw = $this->libraryAnswer($address);
+        $raw->history = array_map($this->libraryAnswer(...), $before);
+
+        return array_merge($this->reply(200, $body), ['http_response' => new WP_HTTP_Requests_Response($raw)]);
+    }
+
+    /**
+     * What a fetch of `$asked` returns when two redirects led to the page at `$address`.
+     */
+    private function fetchAnsweredFrom(string $asked, string $address): ?string
+    {
+        remove_all_filters('pre_http_request');
+        $this->serve(fn (): array => $this->answeredFrom($address, ['https://site.example.edu/on-the-way/', add_query_arg('uams-mra-check', 'tok12345', $asked)]));
+
+        return $this->fetch($asked);
+    }
+
+    public function test_a_redirect_to_another_page_is_not_read(): void
+    {
+        $elsewhere = [
+            'https://site.example.edu/',
+            'https://site.example.edu',
+            'https://site.example.edu/wp-login.php?redirect_to=https%3A%2F%2Fsite.example.edu%2Fpage%2F',
+            'https://site.example.edu/page/more/',
+            'https://site.example.edu/other/?from=/page/',
+            'https://site.example.edu/page/?page_id=7',
+            'https://login.example.edu/page/',
+            'https://www2.site.example.edu/page/',
+        ];
+
+        foreach ($elsewhere as $address) {
+            $this->assertNull($this->fetchAnsweredFrom('https://site.example.edu/page/', $address), $address);
+        }
+
+        $this->assertNull($this->fetchAnsweredFrom('https://site.example.edu/?page_id=7', 'https://site.example.edu/?page_id=8'));
+    }
+
+    public function test_a_redirect_between_forms_of_one_address_is_read(): void
+    {
+        $same = [
+            'https://site.example.edu/page/?uams-mra-check=tok12345',
+            'https://site.example.edu/page/',
+            'https://site.example.edu/page',
+            'https://site.example.edu/page?uams-mra-check=tok12345',
+            'http://site.example.edu/page/',
+            'https://www.site.example.edu/page/',
+            'HTTPS://WWW.site.example.edu/page/',
+            'https://site.example.edu/page/#content',
+        ];
+
+        foreach ($same as $address) {
+            $this->same('<p>page</p>', $this->fetchAnsweredFrom('https://site.example.edu/page/', $address), $address);
+        }
+
+        $this->same('<p>page</p>', $this->fetchAnsweredFrom('http://www.site.example.edu/page', 'https://site.example.edu/page/'));
+        $this->same('<p>page</p>', $this->fetchAnsweredFrom('https://site.example.edu/page/?a=1', 'https://site.example.edu/page?a=1'));
+        $this->same('<p>page</p>', $this->fetchAnsweredFrom('https://site.example.edu/caf%c3%a9/', 'https://www.site.example.edu/caf%C3%A9/'));
+        $this->same('<p>page</p>', $this->fetchAnsweredFrom('https://Site.Example.edu:443/page', 'https://site.example.edu/page/'));
+    }
+
+    public function test_a_page_that_did_not_redirect_is_read_however_its_address_is_written(): void
+    {
+        $this->serve(fn (): array => $this->answeredFrom('https://Site.Example.edu:443/page/?uams-mra-check=tok12345', []));
+
+        $this->same('<p>page</p>', $this->fetch('https://Site.Example.edu:443/page/'));
+    }
+
+    public function test_the_files_of_a_page_that_redirects_to_a_login_screen_stay_with_a_person(): void
+    {
+        [$parent, $files] = $this->parentWithFiles(2);
+        $asked = (string) get_permalink($parent);
+        $this->serve(fn (): array => $this->answeredFrom(wp_login_url(), [$asked], '<form>Log in</form>'));
+
+        $state = $this->scanStep($this->renderState([$parent]));
+
+        foreach ($files as $id) {
+            $this->same('error', $this->result($id)['render_state']);
+        }
+
+        $this->same(['pages' => 1, 'found' => 0, 'absent' => 0, 'error' => 2, 'offsite' => 0], $state['render_stats']);
     }
 
     // post_label()
