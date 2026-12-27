@@ -14,9 +14,11 @@
  * Each part closes cleanly at the end of every step, so an interrupted job
  * leaves valid zips rather than a truncated one.
  *
- * Only the original file goes in, not the generated sizes: WordPress can
- * rebuild those, and on a library that is mostly PDFs and video they would be
- * dead weight. The manifest carries what a restore needs.
+ * Only the originals go in, not the generated sizes: WordPress can rebuild
+ * those, and on a library that is mostly PDFs and video they would be dead
+ * weight. An image WordPress scaled down, turned upright or converted has two
+ * originals, the copy the site uses and the upload it was made from, and deleting
+ * the attachment removes both. The manifest carries what a restore needs.
  */
 defined('ABSPATH') || exit;
 
@@ -239,30 +241,34 @@ class UAMS_MRA_Archive
             // The ids were made integers when the job started, so the cast changes nothing.
             // @pest-mutate-ignore:RemoveIntegerCast
             $id = (int) $job['ids'][$job['cursor']];
-            $path = get_attached_file($id);
+            $files = self::files_of($id);
 
-            if (! $path || ! file_exists($path)) {
+            if ($files === []) {
                 $job['skipped'][] = $id;
                 $job['cursor']++;
 
                 continue;
             }
 
-            // The file exists, so `filesize()` returns an integer already.
-            // @pest-mutate-ignore:RemoveIntegerCast
-            $size = (int) filesize($path);
-
             // Start a new part rather than push this one past the cap -- unless
             // the part is empty, in which case a single oversized file has to go
-            // somewhere and this is the only part that will take it.
-            if ($part_bytes + $size > $part_max && $manifest) {
+            // somewhere and this is the only part that will take it. An image and
+            // its full-size upload are weighed together, so they share a part.
+            if ($part_bytes + array_sum($files) > $part_max && $manifest) {
                 $part_full = true;
                 break;
             }
 
-            $local = self::local_name($id, $path);
+            foreach ($files as $path => $size) {
+                $local = self::local_name($id, $path);
 
-            if ($zip->addFile($path, $local)) {
+                if (! $zip->addFile($path, $local)) {
+                    $job['skipped'][] = $id;
+                    $job['cursor']++;
+
+                    continue 2;
+                }
+
                 // These formats are already compressed; deflating them again buys
                 // nothing and costs the time budget.
                 if (method_exists($zip, 'setCompressionName') && self::is_precompressed($path)) {
@@ -273,13 +279,11 @@ class UAMS_MRA_Archive
 
                 $spent += $size;
                 $part_bytes += $size;
-                $added += 1;
-                $job['files'] += 1;
                 $job['bytes'] += $size;
-            } else {
-                $job['skipped'][] = $id;
             }
 
+            $added += 1;
+            $job['files'] += 1;
             $job['cursor']++;
         }
 
@@ -373,6 +377,33 @@ class UAMS_MRA_Archive
         ];
 
         ksort($job['parts']);
+    }
+
+    /**
+     * The files of an attachment that WordPress cannot rebuild, with their sizes.
+     *
+     * The attached file, and for an image that WordPress scaled down, turned
+     * upright or converted, the upload it was made from. A file that is not on
+     * disk is left out, so an attachment with neither has none.
+     *
+     * @param  int  $id  Attachment ID.
+     * @return array<string, int> Absolute path => bytes.
+     */
+    protected static function files_of($id): array
+    {
+        $files = [];
+
+        // Where WordPress made no such copy both are the same path, so the file is listed once.
+        foreach ([get_attached_file($id), wp_get_original_image_path($id)] as $path) {
+            if ($path && file_exists($path)) {
+                // The file exists, so `filesize()` returns an integer already.
+                // owner: @joshdaugherty, review: 2027-01-26
+                // @pest-mutate-ignore:RemoveIntegerCast
+                $files[$path] = (int) filesize($path);
+            }
+        }
+
+        return $files;
     }
 
     /**
