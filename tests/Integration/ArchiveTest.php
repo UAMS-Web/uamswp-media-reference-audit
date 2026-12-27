@@ -538,7 +538,8 @@ final class ArchiveTest extends IntegrationTestCase
         $this->editImage($id, 'edited');
         UAMS_MRA_Archive::start([$id]);
 
-        $this->assertSame([$this->relative($id), $upload, $scaled, 'manifest.csv'], $this->entries($this->finish(), 1));
+        // In the order of the names, which is how entries() gives them.
+        $this->assertSame([$this->relative($id), $scaled, $upload, 'manifest.csv'], $this->entries($this->finish(), 1));
     }
 
     public function test_an_edited_image_that_was_restored_goes_in_once(): void
