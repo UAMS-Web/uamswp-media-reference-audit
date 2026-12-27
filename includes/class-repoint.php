@@ -916,13 +916,21 @@ class UAMS_MRA_Repoint
             self::put_job($job);
 
             try {
-                $result = self::sideload_one($group['url'], $budget - (microtime(true) - $started));
+                $result = self::sideload_one($group['url'], $budget - (microtime(true) - $started), $group['hashes']);
 
                 // A job stored by an older version has no fallback.
                 $fallback = $group['fallback'] ?? '';
 
+                // A host that lets `https` time out has used up this request, so the other address
+                // goes back to the head of the queue and gets the next request to itself.
                 if ($fallback !== '' && is_wp_error($result) && $result->get_error_code() === 'fetchfailed') {
-                    $result = self::sideload_one($fallback, $budget - (microtime(true) - $started));
+                    // The column is unsigned and the server is not in strict mode, so a stored -1 reads back as 0 and the mutant cannot be told apart.
+                    // owner: @joshdaugherty, review: 2027-01-26
+                    // @pest-mutate-ignore:DecrementInteger
+                    self::mark_hashes($group['hashes'], 'nolocal', 0, '');
+                    array_unshift($job['queue'], ['url' => $fallback, 'hashes' => $group['hashes'], 'fallback' => '']);
+
+                    break;
                 }
             } catch (Throwable $e) {
                 // One unreadable file must not take the whole run down with it.
@@ -1019,9 +1027,10 @@ class UAMS_MRA_Repoint
      *
      * @param  string  $url  URL of the original.
      * @param  int|float  $timeout  Seconds left in this batch's budget.
+     * @param  list<string>  $hashes  URL hashes of every stored address of the file, for finding its parent.
      * @return int|WP_Error Attachment ID.
      */
-    protected static function sideload_one($url, $timeout = 60): WP_Error|int
+    protected static function sideload_one($url, $timeout = 60, array $hashes = []): WP_Error|int
     {
         require_once ABSPATH.'wp-admin/includes/file.php';
         require_once ABSPATH.'wp-admin/includes/media.php';
@@ -1086,7 +1095,7 @@ class UAMS_MRA_Repoint
                 'post_title' => sanitize_text_field(pathinfo($name, PATHINFO_FILENAME)),
             ],
             $sideloaded['file'],
-            self::sideload_parent($url),
+            self::sideload_parent($hashes),
             true
         );
 
@@ -1168,25 +1177,31 @@ class UAMS_MRA_Repoint
      * when only a draft, a custom field or an option refers to it, since inventing
      * a parent would be a claim about provenance nothing supports.
      *
-     * @param  string  $url  Original URL.
+     * The addresses are matched whole. A file name alone also matches a file of
+     * the same name in another folder.
+     *
+     * @param  list<string>  $hashes  URL hashes of every stored address of the file.
      */
-    protected static function sideload_parent($url): int
+    protected static function sideload_parent(array $hashes): int
     {
         global $wpdb;
         /** @var wpdb $wpdb */
-        $t = UAMS_MRA_Store::offsite_table();
+        if ($hashes === []) {
+            return 0;
+        }
 
-        $parent = $wpdb->get_var(
-            $wpdb->prepare(
-                "SELECT o.source_id FROM %i o
-				 INNER JOIN %i p ON p.ID = o.source_id AND p.post_status = 'publish'
-				 WHERE o.base_norm = %s AND o.source_type = 'content'
-				 ORDER BY o.source_id ASC LIMIT 1",
-                $t,
-                $wpdb->posts,
-                UAMS_MRA_Index::normalize($url)[1]
-            )
-        );
+        /** @var literal-string $placeholders */
+        $placeholders = implode(',', array_map(static fn (): string => '%s', $hashes));
+        $sql = "SELECT o.source_id FROM %i o
+			INNER JOIN %i p ON p.ID = o.source_id AND p.post_status = 'publish'
+			WHERE o.url_hash IN ({$placeholders}) AND o.source_type = 'content'
+			ORDER BY o.source_id ASC LIMIT 1";
+
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the query holds one `%s` per bound hash, and the table names and every hash are bound through `prepare()`.
+        /** @var string $statement */
+        $statement = $wpdb->prepare($sql, UAMS_MRA_Store::offsite_table(), $wpdb->posts, ...$hashes);
+        $parent = $wpdb->get_var($statement);
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         // The return type converts the numeric string to the same integer, so the cast changes nothing.
         // @pest-mutate-ignore:RemoveIntegerCast

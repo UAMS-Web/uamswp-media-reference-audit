@@ -1351,23 +1351,53 @@ final class RepointJobsTest extends IntegrationTestCase
 
     public function test_the_parent_of_a_pulled_file_is_the_first_post_that_shows_it(): void
     {
-        $url = 'https://old.example.edu/u/lonely-300x200.jpg';
+        /** @var wpdb $wpdb */
+        global $wpdb;
+        $sized = 'https://old.example.edu/2021/lonely-300x200.jpg';
+        $full = 'http://old.example.edu/2021/lonely.jpg';
+        $hashes = [md5($sized), md5($full)];
         $unrelated = self::factory()->post->create();
         $first = self::factory()->post->create();
         $second = self::factory()->post->create();
-        $found = [$this->call('sideload_parent', $url)];
+        $found = [$this->call('sideload_parent', []), $this->call('sideload_parent', $hashes)];
+        $this->assertSame('', $wpdb->last_error);
 
-        $this->row(['url' => $url, 'base_norm' => 'lonely.jpg', 'source_type' => 'option', 'source_id' => $unrelated]);
-        $found[] = $this->call('sideload_parent', $url);
+        $this->row(['url' => $sized, 'base_norm' => 'lonely.jpg', 'source_type' => 'option', 'source_id' => $unrelated]);
+        $found[] = $this->call('sideload_parent', $hashes);
 
-        $this->row(['url' => $url, 'base_norm' => 'other.jpg', 'source_type' => 'content', 'source_id' => $unrelated]);
-        $found[] = $this->call('sideload_parent', $url);
+        // A file of the same name in another folder is another file.
+        $this->row(['url' => 'https://old.example.edu/2019/lonely.jpg', 'base_norm' => 'lonely.jpg', 'source_type' => 'content', 'source_id' => $unrelated]);
+        $found[] = $this->call('sideload_parent', $hashes);
 
-        $this->row(['url' => $url, 'base_norm' => 'lonely.jpg', 'source_type' => 'content', 'source_id' => $second]);
-        $this->row(['url' => $url, 'base_norm' => 'lonely.jpg', 'source_type' => 'content', 'source_id' => $first]);
-        $found[] = $this->call('sideload_parent', $url);
+        $this->row(['url' => $sized, 'base_norm' => 'lonely.jpg', 'source_type' => 'content', 'source_id' => $second]);
+        $found[] = $this->call('sideload_parent', $hashes);
+        $this->row(['url' => $full, 'base_norm' => 'lonely.jpg', 'source_type' => 'content', 'source_id' => $first]);
+        $found[] = $this->call('sideload_parent', $hashes);
 
-        $this->assertSame([0, 0, 0, $first], $found);
+        $this->assertSame([0, 0, 0, 0, $second, $first], $found);
+    }
+
+    public function test_two_files_of_one_name_each_go_under_the_post_that_shows_them(): void
+    {
+        $older = self::factory()->post->create();
+        $newer = self::factory()->post->create();
+        $pages = ['https://old.example.edu/2019/same.pdf' => $older, 'https://old.example.edu/2021/same.pdf' => $newer];
+
+        foreach ($pages as $url => $page) {
+            $this->row(['url' => $url, 'base_norm' => 'same.pdf', 'verdict' => 'nolocal', 'source_id' => $page]);
+            $this->http['HEAD'][$url] = [200, null];
+            $this->http['GET'][$url] = [200, '%PDF-1.4 small'];
+        }
+
+        $this->settings(['batch_sideload' => 2]);
+        UAMS_MRA_Repoint::start_sideload();
+        UAMS_MRA_Repoint::step();
+
+        foreach ($pages as $url => $page) {
+            $id = (int) $this->stored($this->firstRowId($url))['local_id'];
+            $this->files[] = (string) get_attached_file($id);
+            $this->assertSame($page, (int) self::existingPost($id)->post_parent, $url);
+        }
     }
 
     public function test_only_a_published_post_becomes_the_parent_of_a_pulled_file(): void
@@ -1379,11 +1409,11 @@ final class RepointJobsTest extends IntegrationTestCase
         }
 
         $this->row(['url' => $url, 'base_norm' => 'lonely.jpg', 'source_id' => 987654321]);
-        $this->assertSame(0, $this->call('sideload_parent', $url));
+        $this->assertSame(0, $this->call('sideload_parent', [md5($url)]));
 
         $published = self::factory()->post->create(['post_status' => 'publish']);
         $this->row(['url' => $url, 'base_norm' => 'lonely.jpg', 'source_id' => $published]);
-        $this->assertSame($published, $this->call('sideload_parent', $url));
+        $this->assertSame($published, $this->call('sideload_parent', [md5($url)]));
     }
 
     // ----------------------------------------------------------------- side-load
@@ -1583,11 +1613,22 @@ final class RepointJobsTest extends IntegrationTestCase
         $this->assertSame($rows[0]['target_url'], $rows[1]['target_url']);
     }
 
-    public function test_the_http_address_is_tried_when_the_https_download_fails(): void
+    public function test_the_http_address_is_tried_in_the_next_request_when_the_https_download_fails(): void
     {
+        $this->settings(['batch_sideload' => 5]);
+        $this->row(['url' => 'https://old.example.edu/u/next.pdf', 'base_norm' => 'next.pdf', 'verdict' => 'nolocal']);
         ['secure' => $secure, 'plain' => $plain] = $this->startBothSchemes('expired.pdf');
         $this->http['GET'][$secure] = new WP_Error('http_request_failed', 'certificate has expired');
 
+        $job = UAMS_MRA_Repoint::step();
+
+        $this->assertSame([['HEAD', $secure], ['GET', $secure]], $this->asked(), 'the request ends with the failed download');
+        $this->assertSame(['sideload', 0, 0, 0], [$job['phase'], $job['done'], $job['applied'], $job['failed']]);
+        $this->assertSame([$plain, 'https://old.example.edu/u/next.pdf'], array_column($job['queue'] ?? [], 'url'));
+        $row = $this->stored($this->firstRowId($secure));
+        $this->assertSame(['nolocal', '0', ''], [$row['verdict'], $row['local_id'], $row['target_url']]);
+
+        $this->settings(['batch_sideload' => 1]);
         $job = UAMS_MRA_Repoint::step();
 
         $this->assertSame([['HEAD', $secure], ['GET', $secure], ['HEAD', $plain], ['GET', $plain]], $this->asked());
@@ -1596,6 +1637,21 @@ final class RepointJobsTest extends IntegrationTestCase
         $row = $this->stored($this->firstRowId($secure));
         $this->files[] = (string) get_attached_file((int) $row['local_id']);
         $this->assertSame('sideloaded', $row['verdict']);
+    }
+
+    public function test_a_file_that_fails_over_both_schemes_is_counted_once(): void
+    {
+        ['secure' => $secure, 'plain' => $plain] = $this->startBothSchemes('neither.pdf');
+        $this->http['GET'][$secure] = [404, 'no'];
+        $this->http['GET'][$plain] = [404, 'no'];
+
+        UAMS_MRA_Repoint::step();
+        $job = UAMS_MRA_Repoint::step();
+
+        $this->assertCount(4, $this->requests);
+        $this->assertSame(['done', 1, 0, 1], [$job['phase'], $job['done'], $job['applied'], $job['failed']]);
+        $this->assertSame('fetchfailed', $this->stored($this->firstRowId($secure))['verdict']);
+        $this->assertSame('fetchfailed', $this->stored($this->firstRowId($plain))['verdict']);
     }
 
     public function test_the_http_address_is_not_tried_for_a_file_that_is_refused(): void

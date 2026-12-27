@@ -66,7 +66,7 @@ Three things it does that a naive importer would get wrong:
 - **It groups by original.** One photo shown at three sizes is three stored URLs
   and one download, not three attachments of the same picture. The `http` and
   `https` addresses of one file are one download too. It is fetched over `https`,
-  and over `http` when that download fails.
+  and over `http` in the next request when that download fails.
 - **It repoints each URL at the right size.** After the original lands, a URL
   that asked for a thumbnail is pointed at the regenerated size matching those
   dimensions, so pages keep their layout.
