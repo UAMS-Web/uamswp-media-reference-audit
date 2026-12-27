@@ -1762,6 +1762,7 @@ class UAMS_MRA_Scanner
     protected static function page_key($url): string
     {
         // preg_replace() returns null only on a regex engine failure, which these patterns cannot cause on an address, so the cast changes nothing.
+        // owner: @joshdaugherty, review: 2027-01-26
         // @pest-mutate-ignore:RemoveStringCast
         return (string) preg_replace(
             ['/#.*$/', '#^https?://(?:www\.)?#', '#/(?=\?|$)#'],
