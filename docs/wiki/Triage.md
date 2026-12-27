@@ -8,11 +8,15 @@ scan and a *decision* from you.
 |---|---|---|
 | Verify | Attached to a post, and its page has not been read | The parent page may display it in a way a database scan cannot see |
 | Ask team | Documents, video, audio that are unattached or `absent` | Handed out by email, print, and QR code, where no reference ever reaches the database |
-| Low risk | Images that are unattached or `absent` | Nothing embeds it, and where it had a page, that page was opened and does not show it |
+| Low risk | Images that are unattached or `absent` | It has no parent page, or that page was opened and does not show it |
 
 A file only leaves **Verify** on evidence: either it never had a parent, or its
 parent page was fetched and does not render it. A page that could not be read
 leaves the file exactly where it was.
+
+A tier does not look at references. A file that is in use can sit in **Low risk**
+or **Ask team**, so read its references, or work in the **Not referenced
+anywhere** filter.
 
 Tiers are derived on every render and stored nowhere, so they stay correct after
 a rescan. The tier counts cover whichever filter is selected, not the whole

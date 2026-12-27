@@ -18,6 +18,9 @@ finished with **no reference and a published parent**, fetches that parent's
 permalink over HTTP, and looks for the file in the HTML the page actually
 returns. That is usually a handful of pages rather than the whole site.
 
+Only that HTML is read. A linked stylesheet or script is not fetched, so a file
+named only in one of those is not found by this step.
+
 Each file comes back in one of five states, shown as a badge on the results
 screen and exported as `page_check`:
 

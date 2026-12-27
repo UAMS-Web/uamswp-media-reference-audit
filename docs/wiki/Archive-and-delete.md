@@ -3,6 +3,10 @@
 Deletion is permanent and takes every generated size with it, so the archive is
 what makes the decision reversible. Build the zip, download it, then delete.
 
+Deleting skips a file that the last scan found references for, unless you tick the
+override box. A file uploaded after that scan has no results, so nothing holds it
+back: scan again before deleting.
+
 Gather a set two ways, both under **Archive and delete** on the results screen:
 
 - **Everything matching this filter** : every file the current view, tier,
