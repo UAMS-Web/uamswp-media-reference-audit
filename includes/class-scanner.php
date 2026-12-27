@@ -1042,12 +1042,8 @@ class UAMS_MRA_Scanner
         $parent_statuses = [];
         /** @var list<string> $parent_values */
         $parent_values = wp_list_pluck($rows, 'post_parent');
-        // A zero or numeric string in the IN list matches nothing extra, so the list reaches the same parents.
-        // owner: @joshdaugherty, review: 2027-01-26
-        // @pest-mutate-ignore:UnwrapArrayMap
-        // owner: @joshdaugherty, review: 2027-01-26
-        // @pest-mutate-ignore:UnwrapArrayFilter
-        $parents = array_filter(array_map(intval(...), $parent_values));
+        // An unattached file has the parent `0`, which array_filter() drops, so a batch with no attached file skips the query.
+        $parents = array_filter($parent_values);
         if ($parents !== []) {
             // A repeated ID in the IN list matches the same row, and the list keys are never read.
             // @pest-mutate-ignore:UnwrapArrayValues
@@ -1058,7 +1054,7 @@ class UAMS_MRA_Scanner
             // @pest-mutate-ignore:DecrementInteger
             /** @var literal-string $placeholders */
             $placeholders = implode(',', array_fill(0, count($parents), '%d'));
-            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- the placeholder list is built from `%d` and has one entry per integer bound.
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- the placeholder list is built from `%d` and has one entry per ID bound.
             /** @var list<object{ID: string, post_status: string}> $parent_rows */
             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
             $parent_rows = self::read_rows($wpdb->get_results($wpdb->prepare("SELECT ID, post_status FROM %i WHERE ID IN ({$placeholders})", $wpdb->posts, ...$parents)), $wpdb->posts);
