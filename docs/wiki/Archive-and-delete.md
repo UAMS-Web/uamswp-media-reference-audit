@@ -34,7 +34,8 @@ the file without `-scaled`.
 
 An image edited in the media library keeps the file from before its first edit,
 which **Restore image** uses. That file goes into the archive in the same way.
-Versions between the first and the last edit are left out.
+Versions between the first and the last edit are left out, and deleting the image
+removes them for good.
 
 Archives live in `wp-content/uploads/uams-mra-archives/` behind an unguessable
 folder name, an `.htaccess` deny, and a capability check on the download itself,
