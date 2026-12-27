@@ -1677,6 +1677,9 @@ class UAMS_MRA_Scanner
      * look, because treating a failed request as "not on the page" would delete
      * live files whenever the site was briefly unreachable.
      *
+     * Redirects are followed, and the address that answered decides. A login
+     * screen or a home page answers 200 as well, and it is not the page asked for.
+     *
      * @param  string  $url  Permalink.
      * @param  string  $token  Per scan cache-busting token.
      */
@@ -1720,11 +1723,43 @@ class UAMS_MRA_Scanner
             return null;
         }
 
+        // A plugin that answers in place of the HTTP API leaves this out, and then no redirect was followed.
+        /** @var array<string, mixed> $parts */
+        $parts = $response;
+        $answer = $parts['http_response'] ?? null;
+
+        if ($answer instanceof WP_HTTP_Requests_Response && self::page_key($answer->get_response_object()->url) !== self::page_key($url)) {
+            return null;
+        }
+
         // The value is already a string here, or PHP coerces it the same way, so the cast changes nothing.
         // @pest-mutate-ignore:RemoveStringCast
         $body = (string) wp_remote_retrieve_body($response);
 
         return trim($body) === '' ? null : $body;
+    }
+
+    /**
+     * What identifies a page in its address, for telling whether a redirect left it.
+     *
+     * The scheme, a leading `www.`, the slash that ends the path, a fragment and
+     * the scan's own token are left out, because a site redirects between those
+     * forms of one address. The query stays in: `?page_id=7` names a page.
+     *
+     * @param  string  $url  Address.
+     */
+    protected static function page_key($url): string
+    {
+        // preg_replace() returns null only on a regex engine failure, and the next call reads null as the empty string, so the cast changes nothing.
+        // @pest-mutate-ignore:RemoveStringCast
+        $key = (string) preg_replace(
+            ['/#.*$/', '#^https?://(?:www\.)?#i', '#/(?=\?|$)#'],
+            '',
+            remove_query_arg('uams-mra-check', $url)
+        );
+
+        // The HTTP library writes an escape in capitals when it follows a redirect, and a permalink holds it in small letters.
+        return rawurldecode($key);
     }
 
     /* ---------------------------------------------------------------------

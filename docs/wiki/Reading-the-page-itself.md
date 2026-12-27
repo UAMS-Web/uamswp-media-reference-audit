@@ -26,7 +26,7 @@ screen and exported as `page_check`:
 | `found` | The page renders this file from this site's uploads | Recorded as a strong reference. The file is in use |
 | `offsite` | The page renders a file of the same name from **another host** | Stays in Verify, and the report names the host |
 | `absent` | The page was fetched and renders no file by this name | Leaves the Verify tier for `ask` or `clear`, by file type |
-| `error` | The request failed: timeout, redirect, non-200 | Stays in Verify. Nothing was learned |
+| `error` | The page was not read: a timeout, an answer other than 200, or a redirect to another page | Stays in Verify. Nothing was learned |
 | `skipped` | No public page to fetch, or past the per-scan page ceiling | Stays in Verify. Nothing was learned |
 
 Precedence runs `found` → `offsite` → `absent`, so a file served from both this
@@ -46,6 +46,12 @@ same-filename match elsewhere as its own state rather than counting it as a
 reference. Nothing is claimed to be in use here that isn't; the file simply keeps
 its place in Verify with the host recorded, for a person to decide whether the
 two files are the same document.
+
+A redirect is followed up to three times, and then the address that answered
+decides. When only the scheme, a leading `www.` or the slash at the end changed,
+it is the same page and is read. Any other address, such as a login screen or the
+home page, is a different page: its content says nothing about the file, so the
+state is `error`.
 
 The three states that are *not* evidence are kept distinct from the one that is,
 on screen and in the export. A failed request must never read as "unused", or a
