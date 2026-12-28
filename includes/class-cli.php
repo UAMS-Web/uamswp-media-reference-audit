@@ -264,6 +264,8 @@ class UAMS_MRA_CLI
         WP_CLI::confirm(sprintf('Permanently delete %d files and free %s?', count($rows), size_format($bytes, 1)), $assoc_args);
 
         $deleted = 0;
+        // Counted as files go, since WordPress can refuse one that was listed.
+        $freed = 0;
         // make_progress_bar() hands back a no-op object when the bar is hidden; it answers these two calls and ignores them.
         /** @var Bar $progress */
         $progress = make_progress_bar('Deleting', count($rows));
@@ -276,6 +278,9 @@ class UAMS_MRA_CLI
 
             if (wp_delete_attachment((int) $row['attachment_id'], true)) {
                 $deleted++;
+                // Adding stored text to a number converts it the same way, so the cast changes nothing.
+                // @pest-mutate-ignore:RemoveIntegerCast
+                $freed += (int) $row['bytes'];
                 $wpdb->delete($table, ['attachment_id' => (int) $row['attachment_id']], ['%d']);
             }
 
@@ -284,7 +289,7 @@ class UAMS_MRA_CLI
 
         $progress->finish();
 
-        WP_CLI::success(sprintf('Deleted %d files, freed %s.', $deleted, size_format($bytes, 1)));
+        WP_CLI::success(sprintf('Deleted %d files, freed %s.', $deleted, size_format($freed, 1)));
     }
 
     /**
