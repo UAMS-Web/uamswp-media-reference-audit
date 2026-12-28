@@ -669,7 +669,7 @@ describe('delete', function (): void {
 
         expect($wpdb->deletes)->toBe([['T', ['attachment_id' => 9], ['%d']]])
             ->and($bar->ticks)->toBe(2)
-            ->and(cli_messages('success'))->toBe(['Deleted 1 files, freed 1500B@1.']);
+            ->and(cli_messages('success'))->toBe(['Deleted 1 files, freed 500B@1.']);
     });
 
     it('deletes nothing and reports zero when WordPress refuses every file', function () use ($setup, $rows): void {
@@ -679,7 +679,7 @@ describe('delete', function (): void {
         (new UAMS_MRA_CLI)->delete([], []);
 
         expect($wpdb->deletes)->toBe([])
-            ->and(cli_messages('success'))->toBe(['Deleted 0 files, freed 1500B@1.']);
+            ->and(cli_messages('success'))->toBe(['Deleted 0 files, freed 0B@1.']);
     });
 });
 
