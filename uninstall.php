@@ -4,8 +4,8 @@
  * Uninstall cleanup.
  *
  * Drops the four working tables and the options the plugin creates, removes the
- * triage meta from every attachment, and removes the plugin's meta from every
- * user. The tables and options are
+ * archive folders in uploads, removes the triage meta from every attachment,
+ * and removes the plugin's meta from every user. The tables and options are
  * derived from a scan and rebuild themselves; the triage marks do NOT -- they
  * are human judgement, and this deletes them.
  *
@@ -20,6 +20,9 @@
  */
 defined('WP_UNINSTALL_PLUGIN') || exit;
 
+// For the archive folders. The class only declares itself, and needs no other part of the plugin.
+require_once __DIR__.'/includes/class-archive.php';
+
 global $wpdb;
 
 $uams_mra_tables = ['uams_mra_index', 'uams_mra_refs', 'uams_mra_results', 'uams_mra_offsite'];
@@ -28,7 +31,7 @@ $uams_mra_meta = ['_uams_mra_disposition', '_uams_mra_note'];
 $uams_mra_user_meta = ['_uams_mra_selection', '_uams_mra_archive', '_uams_mra_notice'];
 
 /**
- * Remove one site's tables and options.
+ * Remove one site's tables, options, meta, and archives.
  *
  * @param  array  $tables  Table names without the site prefix.
  * @param  array  $options  Option names.
@@ -54,6 +57,8 @@ function uams_mra_uninstall_site(array $tables, array $options, array $meta): vo
     foreach ($meta as $key) {
         delete_post_meta_by_key($key);
     }
+
+    UAMS_MRA_Archive::cleanup_all();
 }
 
 if (is_multisite()) {

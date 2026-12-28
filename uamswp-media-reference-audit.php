@@ -182,8 +182,40 @@ register_deactivation_hook(__FILE__, 'uams_mra_deactivate');
 
 /**
  * Unschedule the cleanup event and remove any archives left on disk.
+ *
+ * The event and the archives belong to one site each, so a network
+ * deactivation walks every site of the network.
+ *
+ * @param  bool  $network_wide  Whether the plugin is being deactivated for the whole network.
  */
-function uams_mra_deactivate(): void
+function uams_mra_deactivate($network_wide = false): void
+{
+    if (! $network_wide || ! is_multisite()) {
+        uams_mra_deactivate_site();
+
+        return;
+    }
+
+    /** @var list<int> $sites */
+    $sites = get_sites(
+        [
+            'fields' => 'ids',
+            'network_id' => get_current_network_id(),
+            'number' => 0,
+        ]
+    );
+
+    foreach ($sites as $site_id) {
+        switch_to_blog($site_id);
+        uams_mra_deactivate_site();
+        restore_current_blog();
+    }
+}
+
+/**
+ * Unschedule the current site's cleanup event and remove its archives.
+ */
+function uams_mra_deactivate_site(): void
 {
     wp_clear_scheduled_hook(UAMS_MRA_Archive::CLEANUP_HOOK);
     UAMS_MRA_Archive::cleanup_all();

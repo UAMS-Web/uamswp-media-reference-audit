@@ -97,6 +97,9 @@ final class PluginFileTest extends IntegrationTestCase
         $guarded = str_replace("\n}\n\nif (is_multisite()", "\n}\n}\n\nif (is_multisite()", $guarded, $closed);
         $this->assertSame(1, $closed, 'The end of that declaration was found.');
 
+        // In eval(), __DIR__ is this test's folder, not the plugin's.
+        $guarded = str_replace('__DIR__', var_export(dirname(UAMS_MRA_FILE), true), $guarded);
+
         // The file opens with a PHP tag, which eval() does not take.
         eval('?>'.$guarded);
     }
@@ -304,6 +307,86 @@ final class PluginFileTest extends IntegrationTestCase
 
         $this->assertFalse(wp_next_scheduled(UAMS_MRA_Archive::CLEANUP_HOOK));
         $this->assertDirectoryDoesNotExist($job);
+    }
+
+    /**
+     * An archive job folder on the current site and on a second one.
+     *
+     * @return array{string, string, int} The two folders and the second site.
+     */
+    private function archivesOnTwoSites(): array
+    {
+        $here = UAMS_MRA_Archive::base_dir().'/job-fixture';
+        $blog = self::factory()->blog->create();
+        switch_to_blog($blog);
+        $there = UAMS_MRA_Archive::base_dir().'/job-fixture';
+        wp_schedule_event(time() + HOUR_IN_SECONDS, 'daily', UAMS_MRA_Archive::CLEANUP_HOOK);
+        restore_current_blog();
+
+        foreach ([$here, $there] as $job) {
+            wp_mkdir_p($job);
+            file_put_contents($job.'/part.zip', 'x');
+            $this->assertDirectoryExists($job);
+        }
+
+        $this->assertNotSame($here, $there);
+
+        return [$here, $there, $blog];
+    }
+
+    public function test_a_network_deactivation_cleans_up_every_site(): void
+    {
+        if (! is_multisite()) {
+            $this->markTestSkipped('Needs a multisite install.');
+        }
+
+        $this->setExpectedDeprecated('wpmu_new_blog');
+        [$here, $there, $blog] = $this->archivesOnTwoSites();
+        $current = get_current_blog_id();
+
+        uams_mra_deactivate(true);
+
+        $this->assertSame($current, get_current_blog_id(), 'The site context is restored.');
+        $this->assertDirectoryDoesNotExist($here);
+        $this->assertDirectoryDoesNotExist($there);
+        switch_to_blog($blog);
+        $next = $this->nextCleanup();
+        restore_current_blog();
+        $this->assertFalse($next);
+    }
+
+    public function test_deactivating_one_site_leaves_the_other_sites_archives(): void
+    {
+        if (! is_multisite()) {
+            $this->markTestSkipped('Needs a multisite install.');
+        }
+
+        $this->setExpectedDeprecated('wpmu_new_blog');
+        [$here, $there] = $this->archivesOnTwoSites();
+
+        uams_mra_deactivate(false);
+
+        $this->assertDirectoryDoesNotExist($here);
+        $this->assertDirectoryExists($there);
+        UAMS_MRA_Archive::cleanup_all();
+    }
+
+    public function test_uninstall_removes_the_archives_of_every_site(): void
+    {
+        if (is_multisite()) {
+            $this->setExpectedDeprecated('wpmu_new_blog');
+            [$here, $there] = $this->archivesOnTwoSites();
+        } else {
+            $here = UAMS_MRA_Archive::base_dir().'/job-fixture';
+            $there = $here;
+            wp_mkdir_p($here);
+            file_put_contents($here.'/part.zip', 'x');
+        }
+
+        $this->uninstall();
+
+        $this->assertDirectoryDoesNotExist($here);
+        $this->assertDirectoryDoesNotExist($there);
     }
 
     public function test_the_textdomain_is_loaded_from_the_languages_folder_of_the_plugin(): void
