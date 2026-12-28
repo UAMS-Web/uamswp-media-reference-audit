@@ -1090,8 +1090,8 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertStringContainsString('Delete these 3 files permanently ('.size_format(3000 + 2048, 1).')', $this->text($html));
         $this->assertStringContainsString('<td>'.size_format(2048, 1).'</td>', $html);
         $this->assertStringContainsString('<td>File missing</td>', $html);
-        // The fixture's own missing file, and the one with no scan result.
-        $this->assertStringContainsString('2 of these have no file on disk.', $html);
+        // The one selected file with no file on disk is the one with no scan result.
+        $this->assertStringContainsString('1 of these have no file on disk.', $html);
     }
 
     public function test_the_review_totals_cover_the_whole_selection(): void
