@@ -816,6 +816,10 @@ class UAMS_MRA_Admin
         foreach ($no_result as $id) {
             $no_result_bytes[$id] = UAMS_MRA_Scanner::attachment_bytes($id);
             $totals['bytes'] += $no_result_bytes[$id];
+
+            if ($no_result_bytes[$id] === 0) {
+                $totals['missing']++;
+            }
         }
         $job = UAMS_MRA_Archive::get_job();
         $tiers = UAMS_MRA_Triage::tiers();
