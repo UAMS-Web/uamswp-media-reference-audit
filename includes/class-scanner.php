@@ -82,6 +82,19 @@ class UAMS_MRA_Scanner
     }
 
     /**
+     * Whether a scan has started and not finished.
+     *
+     * A scan that was closed partway, or stopped by a failed read, stays unfinished:
+     * its results are missing or partial, so nothing may be deleted on them.
+     */
+    public static function is_unfinished(): bool
+    {
+        $state = self::get_state();
+
+        return $state !== [] && ($state['step'] ?? '') !== 'done';
+    }
+
+    /**
      * Persist scan state.
      *
      * @param  array  $state  State.

@@ -256,6 +256,11 @@ class UAMS_MRA_CLI
             return;
         }
 
+        // A scan under way has missing or partial results.
+        if (UAMS_MRA_Scanner::is_unfinished()) {
+            WP_CLI::error('A scan has not finished, so nothing was deleted. Run `wp uams-media-audit scan`, then delete.');
+        }
+
         WP_CLI::confirm(sprintf('Permanently delete %d files and free %s?', count($rows), size_format($bytes, 1)), $assoc_args);
 
         $deleted = 0;

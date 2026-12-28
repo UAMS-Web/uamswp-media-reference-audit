@@ -519,6 +519,7 @@ describe('delete', function (): void {
      * @return array{object{queries: list<string>, outputs: list<mixed>, deletes: list<array{string, array<string, int>, array<string>}>}, object{ticks: int, finished: int}}
      */
     $setup = static function (array $rows): array {
+        cli_redefine('UAMS_MRA_Scanner::is_unfinished', static fn (): bool => false);
         $wpdb = cli_wpdb($rows);
         $GLOBALS['wpdb'] = $wpdb;
         $bar = cli_bar();
@@ -634,6 +635,18 @@ describe('delete', function (): void {
             ->and($bar->ticks)->toBe(2)
             ->and($bar->finished)->toBe(1)
             ->and(cli_messages('success'))->toBe(['Deleted 2 files, freed 1500B@1.']);
+    });
+
+    it('refuses to delete while a scan is unfinished, before asking anyone', function () use ($setup, $rows): void {
+        [$wpdb] = $setup($rows());
+        cli_redefine('UAMS_MRA_Scanner::is_unfinished', static fn (): bool => true);
+        when('wp_delete_attachment')->alias(static function (): never {
+            throw new RuntimeException('deleted during a scan');
+        });
+
+        expect(fn () => (new UAMS_MRA_CLI)->delete([], ['yes' => true]))->toThrow(CliHalt::class, 'A scan has not finished')
+            ->and(array_column(cli_calls(), 0))->toBe(['error'])
+            ->and($wpdb->deletes)->toBe([]);
     });
 
     it('does not count or drop the row of a file WordPress would not delete, but still ticks past it', function () use ($setup, $rows): void {

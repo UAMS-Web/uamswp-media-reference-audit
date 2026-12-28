@@ -34,7 +34,7 @@ Basename matching is deliberately conservative. If two attachments share a filen
 
 ## Deleting
 
-Deletion is permanent and removes every generated size. The plugin refuses to delete a file with any recorded reference unless you tick the override box.
+Deletion is permanent and removes every generated size. The plugin refuses to delete a file with any recorded reference, or with no scan result, unless you tick the override box. Nothing is deleted while a scan is unfinished.
 
 **Take a database and uploads backup first.** There is no undo.
 

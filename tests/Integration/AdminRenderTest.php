@@ -383,7 +383,7 @@ final class AdminRenderTest extends IntegrationTestCase
      * ------------------------------------------------------------------ */
 
     /**
-     * @param  array<string, int>  $result
+     * @param  array<string, int|bool>  $result
      * @return list<array<string, mixed>>
      */
     private function reported(array $result): array
@@ -396,7 +396,7 @@ final class AdminRenderTest extends IntegrationTestCase
 
     public function test_a_delete_with_nothing_skipped_reports_a_success(): void
     {
-        $errors = $this->reported(['deleted' => 1234, 'skipped' => 0, 'bytes' => 2048]);
+        $errors = $this->reported(['deleted' => 1234, 'skipped' => 0, 'no_result' => 0, 'bytes' => 2048, 'scanning' => false]);
 
         $this->assertCount(1, $errors);
         $this->assertSame('uams_mra_deleted', $errors[0]['code']);
@@ -406,7 +406,7 @@ final class AdminRenderTest extends IntegrationTestCase
 
     public function test_a_delete_that_kept_files_warns_and_says_how_many(): void
     {
-        $errors = $this->reported(['deleted' => 3, 'skipped' => 2500, 'bytes' => 0]);
+        $errors = $this->reported(['deleted' => 3, 'skipped' => 2500, 'no_result' => 0, 'bytes' => 0, 'scanning' => false]);
 
         $this->assertSame('warning', $errors[0]['type']);
         $this->assertSame('Deleted 3 files and freed 0.0 B. Kept 2,500 files that still have references. Tick the override box to delete those.', $errors[0]['message']);
@@ -806,7 +806,7 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertStringContainsString('Search media', $html);
         $this->assertStringContainsString('wp-list-table', $html);
         $this->assertStringContainsString('<input type="checkbox" name="uams_mra_force" value="1" />', $html);
-        $this->assertStringContainsString('Also delete files that still have references. Leave this off unless you have checked each one.', $html);
+        $this->assertStringContainsString('Also delete files that still have references or have no scan result. Leave this off unless you have checked each one.', $html);
     }
 
     public function test_the_csv_link_names_the_view_and_carries_a_nonce(): void
@@ -1049,6 +1049,30 @@ final class AdminRenderTest extends IntegrationTestCase
         return [$a, $b, $c];
     }
 
+    public function test_the_review_shows_selected_files_that_have_no_scan_result(): void
+    {
+        [$a] = $this->selection();
+        $new = $this->attachment('Added since');
+        UAMS_MRA_Selection::store([$a, $new, 999991]);
+
+        $html = $this->review();
+
+        $this->assertStringContainsString('Selected files with no scan result: 1.', $html);
+        $this->assertSame(1, substr_count($html, 'class="uams-mra-no-result"'));
+        $this->assertStringContainsString('ID '.$new, $html);
+        $this->assertStringContainsString('Delete these 2 files permanently', $this->text($html));
+    }
+
+    public function test_the_review_of_only_unscanned_files_is_not_called_empty(): void
+    {
+        UAMS_MRA_Selection::store([$this->attachment('Added since')]);
+
+        $html = $this->review();
+
+        $this->assertStringNotContainsString('Nothing is selected.', $html);
+        $this->assertStringContainsString('name="uams_mra_delete_selection"', $html);
+    }
+
     public function test_the_review_totals_cover_the_whole_selection(): void
     {
         $this->selection();
@@ -1211,7 +1235,7 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertStringContainsString('<input type="hidden" name="page" value="uams-media-audit" />', $html);
         $this->assertStringContainsString('<input type="hidden" name="action" value="review" />', $html);
         $this->assertStringContainsString('<input type="checkbox" name="uams_mra_force" value="1" />', $html);
-        $this->assertStringContainsString('Also delete the files that still have references.', $html);
+        $this->assertStringContainsString('Also delete the files that still have references or have no scan result.', $html);
         $this->assertStringContainsString('name="uams_mra_delete_selection" value="1" class="button button-secondary" id="uams-mra-delete-selection"', $html);
         $this->assertStringContainsString('Delete these 3 files permanently ('.size_format(4500, 1).')', $this->text($html));
         $this->assertSame(1, substr_count($html, 'name="_wpnonce"'));
