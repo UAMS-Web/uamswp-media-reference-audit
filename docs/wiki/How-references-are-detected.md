@@ -7,13 +7,15 @@
 | `post_content` | Upload URLs, `wp-image-123` classes, `[caption id="attachment_123"]`, `[gallery ids="1,2"]`, block JSON (`<!-- wp:image {"id":123} -->`), `?attachment_id=123` |
 | `_thumbnail_id` | Featured images |
 | Post meta | Any upload URL, plus JSON keys `id`, `ids`, `image_id`, `attachment_id`, `thumbnail_id`, `media_id`. Covers Elementor, Beaver Builder, Divi, and most block-based builders |
-| Options | Theme mods, custom logo, site icon, media widgets, plugin settings |
+| Options | An upload URL, or the JSON keys listed for post meta, in theme mods, widgets or plugin settings |
 | Term, user, and comment meta | Taxonomy images, profile images, attachment fields |
-| Nav menus | Menu items pointing at an attachment |
+| Nav menus | Menu items that link to the file's URL |
 | Post revisions | Optional. On by default so restoring a revision does not break |
 | Other network sites | Optional. Catches an image this site hosts that a sibling site displays |
 
 **Weak references** (`Referenced by ID only`): a custom field storing a bare attachment ID with no surrounding context. This is the standard ACF image and gallery field pattern, so it is on by default. These files show as in use but are listed separately under the **Referenced by ID only** filter so you can spot-check them.
+
+The site icon, a custom logo and a menu item that points at an attachment store only the number, so they are weak matches too. With **Count a custom field that stores only an ID as a reference** switched off, they are not counted at all.
 
 A bare number is weak evidence, and numbers collide. A field named
 `source_user_id` holding `1215` means user 1215 on some other system, not

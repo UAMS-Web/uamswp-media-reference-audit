@@ -15,6 +15,7 @@
 **Reference**
 
 - [How references are detected](How-references-are-detected.md)
+- [Scan settings](Scan-settings.md)
 - [Results screen filters](Results-screen-filters.md)
 - [WP-CLI commands](WP-CLI-commands.md)
 - [Filters](Filters.md)
