@@ -730,9 +730,11 @@ final class AdminRequestsTest extends IntegrationTestCase
             $this->notices()
         );
 
+        $GLOBALS['wp_settings_errors'] = [];
         $this->handle($post + ['uams_mra_force' => '1']);
 
         $this->assertNull(get_post($id));
+        $this->assertSame([['code' => 'uams_mra_deleted', 'message' => 'Deleted 1 files and freed 1.0 B.', 'type' => 'success']], $this->notices());
     }
 
     public function test_nothing_is_deleted_while_a_scan_is_unfinished_even_with_the_override(): void
