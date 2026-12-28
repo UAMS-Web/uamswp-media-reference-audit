@@ -598,6 +598,13 @@ describe('delete', function (): void {
         expect(cli_calls()[0])->toBe(['confirm', ['Permanently delete 2 files and free 1500B@1?', ['yes' => true, 'status' => 'orphaned']]]);
     });
 
+    it('declares the flags it takes, `--yes` among them, since WP-CLI refuses any other', function (): void {
+        $doc = (string) (new ReflectionMethod(UAMS_MRA_CLI::class, 'delete'))->getDocComment();
+        preg_match_all('/^\s*\* \[--([a-z-]+)(?:=<[a-z-]+>)?\]\R\s*\* : \S/m', $doc, $declared);
+
+        expect($declared[1])->toBe(['status', 'dry-run', 'limit', 'yes']);
+    });
+
     it('deletes nothing when the confirmation is declined', function () use ($setup, $rows): void {
         [$wpdb] = $setup($rows());
         CliStandIn::$decline = true;

@@ -198,6 +198,9 @@ class UAMS_MRA_CLI
      * default: 500
      * ---
      *
+     * [--yes]
+     * : Delete without asking for confirmation.
+     *
      * @param  array  $args  Positional args.
      * @param  array  $assoc_args  Flags.
      * @param  list<string>  $args
