@@ -762,6 +762,8 @@ class UAMS_MRA_Repoint
      * address kept as the fallback for a host whose certificate no longer works.
      *
      * @return RepointSideloadJob Job.
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the files to pull cannot be read.
      */
     public static function start_sideload(): array
     {
@@ -780,7 +782,7 @@ class UAMS_MRA_Repoint
         // 'crashed' rows are deliberately not picked up again here. Retrying them
         // is a decision a person makes, by running the comparison again.
         /** @var list<object{url_hash: string, url: string}> $rows */
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT url_hash, url FROM %i WHERE verdict = 'nolocal' AND applied = 0 GROUP BY url_hash, url", $t));
+        $rows = UAMS_MRA_Scanner::read_rows($wpdb->get_results($wpdb->prepare("SELECT url_hash, url FROM %i WHERE verdict = 'nolocal' AND applied = 0 GROUP BY url_hash, url", $t)), $t);
 
         $addresses = [];
         $hashes = [];
@@ -1868,6 +1870,8 @@ class UAMS_MRA_Repoint
      * Files per verdict, plus how many rows each would rewrite.
      *
      * @return array<string, array{files: int, rows: int}>
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the counts cannot be read.
      */
     public static function counts(): array
     {
@@ -1879,7 +1883,7 @@ class UAMS_MRA_Repoint
         $out = [];
 
         /** @var list<array{verdict: string, files: string, rows_affected: string}> $count_rows */
-        $count_rows = $wpdb->get_results($wpdb->prepare("SELECT verdict, COUNT(DISTINCT url_hash) AS files, COUNT(*) AS rows_affected FROM %i WHERE verdict <> '' AND applied = 0 GROUP BY verdict", $t), ARRAY_A);
+        $count_rows = UAMS_MRA_Scanner::read_rows($wpdb->get_results($wpdb->prepare("SELECT verdict, COUNT(DISTINCT url_hash) AS files, COUNT(*) AS rows_affected FROM %i WHERE verdict <> '' AND applied = 0 GROUP BY verdict", $t), ARRAY_A), $t);
 
         foreach ($count_rows as $row) {
             $out[$row['verdict']] = [
