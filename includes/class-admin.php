@@ -318,14 +318,14 @@ class UAMS_MRA_Admin
             /** @var array{ref_count: string, bytes: string}|null $row */
             $row = $wpdb->get_row($wpdb->prepare('SELECT ref_count, bytes FROM %i WHERE attachment_id = %d', $table, $id), ARRAY_A);
 
-            // The count is compared with 0, which converts the stored text to a number anyway, so the cast changes nothing.
-            // @pest-mutate-ignore:RemoveIntegerCast
             if (! $row && ! $force) {
                 $no_result++;
 
                 continue;
             }
 
+            // The count is compared with 0, which converts the stored text to a number anyway, so the cast changes nothing.
+            // @pest-mutate-ignore:RemoveIntegerCast
             if ($row && (int) $row['ref_count'] > 0 && ! $force) {
                 $skipped++;
 
@@ -1029,7 +1029,7 @@ class UAMS_MRA_Admin
 					<?php foreach ($no_result as $id) { ?>
 						<?php
                         $title = get_the_title($id);
-                        $file = get_post_meta($id, '_wp_attached_file', true);
+					    $file = get_post_meta($id, '_wp_attached_file', true);
 					    ?>
 						<tr class="uams-mra-no-result">
 							<td>
