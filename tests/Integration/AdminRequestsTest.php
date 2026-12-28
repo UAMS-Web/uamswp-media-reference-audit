@@ -767,6 +767,51 @@ final class AdminRequestsTest extends IntegrationTestCase
         );
     }
 
+    public function test_a_scan_started_by_another_request_stops_the_run_at_the_next_file(): void
+    {
+        $first = $this->attachment('first.pdf');
+        $second = $this->attachment('second.pdf');
+        $this->seedResult($first);
+        $this->seedResult($second);
+
+        // Written past the option cache, as another request's write would be.
+        add_action('delete_attachment', static function (): void {
+            /** @var wpdb $wpdb */
+            global $wpdb;
+
+            $wpdb->insert($wpdb->options, ['option_name' => UAMS_MRA_Scanner::STATE_OPTION, 'option_value' => serialize(['step' => 'index']), 'autoload' => 'off']);
+        });
+
+        $this->handle(['action' => 'uams_mra_delete', 'ids' => [(string) $first, (string) $second], '_wpnonce' => wp_create_nonce('bulk-media_items')]);
+
+        $this->assertNull(get_post($first));
+        $this->assertSame('attachment', get_post_type($second));
+        $this->assertSame(
+            [['code' => 'uams_mra_scanning', 'message' => 'A scan started while deleting, so the run stopped. Files deleted before that: 1.', 'type' => 'warning']],
+            $this->notices()
+        );
+    }
+
+    public function test_deleting_the_selection_keeps_a_file_with_no_result_unless_overridden(): void
+    {
+        $id = $this->attachment('late.pdf');
+        UAMS_MRA_Selection::store([$id]);
+        $post = ['uams_mra_delete_selection' => '1', '_wpnonce' => wp_create_nonce('uams_mra_review')];
+
+        $this->handle($post);
+
+        $this->assertSame('attachment', get_post_type($id));
+        $this->assertSame(
+            ['message' => 'Deleted 0 files and freed 0.0 B. Files kept because they have no scan result: 1. Scan again, or tick the override box to delete them.', 'type' => 'warning'],
+            get_user_meta(get_current_user_id(), '_uams_mra_notice', true)
+        );
+
+        UAMS_MRA_Selection::store([$id]);
+        $this->handle($post + ['uams_mra_force' => '1']);
+
+        $this->assertNull(get_post($id));
+    }
+
     public function test_a_file_with_a_result_and_no_reference_is_deleted_once_the_scan_is_done(): void
     {
         $id = $this->attachment('done.pdf');

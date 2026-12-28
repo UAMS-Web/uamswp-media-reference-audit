@@ -288,7 +288,8 @@ class UAMS_MRA_Admin
      * Permanently delete attachments, honouring the reference guard.
      *
      * A file with no scan result is guarded like a referenced one. Nothing is
-     * deleted while a scan is unfinished, override or not.
+     * deleted while a scan is unfinished, override or not, and a run stops when
+     * a scan starts partway through it.
      *
      * @param  array  $ids  Attachment IDs.
      * @param  bool  $force  Delete even when references were recorded.
@@ -304,9 +305,15 @@ class UAMS_MRA_Admin
         $skipped = 0;
         $no_result = 0;
         $bytes = 0;
-        $scanning = UAMS_MRA_Scanner::is_unfinished();
+        $scanning = false;
 
-        foreach ($scanning ? [] : $ids as $id) {
+        foreach ($ids as $id) {
+            if (UAMS_MRA_Scanner::is_unfinished()) {
+                $scanning = true;
+
+                break;
+            }
+
             // Core reads the ID as a number whatever it arrives as, and every caller passes integers, so the cast changes nothing.
             // @pest-mutate-ignore:RemoveIntegerCast
             $id = (int) $id;
@@ -354,10 +361,17 @@ class UAMS_MRA_Admin
     }
 
     /**
-     * The message for a delete refused because a scan has not finished.
+     * The message for a delete refused, or stopped, because a scan has not finished.
+     *
+     * @param  int  $deleted  How many went before the scan started.
      */
-    private static function scanning_message(): string
+    private static function scanning_message(int $deleted = 0): string
     {
+        if ($deleted > 0) {
+            /* translators: %s: number of files. */
+            return sprintf(__('A scan started while deleting, so the run stopped. Files deleted before that: %s.', 'uams-mra'), number_format_i18n($deleted));
+        }
+
         return __('A scan has not finished, so nothing was deleted. Run a scan to the end, then delete.', 'uams-mra');
     }
 
@@ -386,7 +400,7 @@ class UAMS_MRA_Admin
     protected function report_delete(array $result): void
     {
         if ($result['scanning']) {
-            add_settings_error('uams-mra', 'uams_mra_scanning', self::scanning_message(), 'warning');
+            add_settings_error('uams-mra', 'uams_mra_scanning', self::scanning_message($result['deleted']), 'warning');
 
             return;
         }
@@ -571,7 +585,7 @@ class UAMS_MRA_Admin
 
         // The selection stays, so the same files can be deleted once the scan has finished.
         if ($result['scanning']) {
-            $this->notice(self::scanning_message(), 'warning');
+            $this->notice(self::scanning_message($result['deleted']), 'warning');
             wp_safe_redirect(self::url(['action' => 'review']));
             exit;
         }

@@ -89,6 +89,10 @@ class UAMS_MRA_Scanner
      */
     public static function is_unfinished(): bool
     {
+        // A scan started by another request shows only once the cached copy is dropped.
+        wp_cache_delete(self::STATE_OPTION, 'options');
+        wp_cache_delete('notoptions', 'options');
+
         $state = self::get_state();
 
         return $state !== [] && ($state['step'] ?? '') !== 'done';
@@ -125,8 +129,6 @@ class UAMS_MRA_Scanner
             );
         }
 
-        UAMS_MRA_Store::reset();
-
         $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE post_type = 'attachment'", $wpdb->posts));
 
         $state = [
@@ -143,7 +145,9 @@ class UAMS_MRA_Scanner
             'message' => __('Building the file index', 'uams-mra'),
         ];
 
+        // Stored before the tables are emptied, so a delete sees the scan from the first moment.
         self::set_state($state);
+        UAMS_MRA_Store::reset();
 
         return $state;
     }
@@ -2318,3 +2322,5 @@ class UAMS_MRA_Scanner
         return $bytes;
     }
 }
+
+// cspell:ignore notoptions

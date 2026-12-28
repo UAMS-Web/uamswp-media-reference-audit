@@ -269,6 +269,11 @@ class UAMS_MRA_CLI
         $progress = make_progress_bar('Deleting', count($rows));
 
         foreach ($rows as $row) {
+            // A scan can start at the prompt or during the run.
+            if (UAMS_MRA_Scanner::is_unfinished()) {
+                WP_CLI::error(sprintf('A scan started, so the run stopped. Files deleted before that: %d.', $deleted));
+            }
+
             if (wp_delete_attachment((int) $row['attachment_id'], true)) {
                 $deleted++;
                 $wpdb->delete($table, ['attachment_id' => (int) $row['attachment_id']], ['%d']);

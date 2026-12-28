@@ -649,6 +649,18 @@ describe('delete', function (): void {
             ->and($wpdb->deletes)->toBe([]);
     });
 
+    it('stops at the next file when a scan starts during the run', function () use ($setup, $rows): void {
+        [$wpdb] = $setup($rows());
+        $answers = [false, false, true];
+        cli_redefine('UAMS_MRA_Scanner::is_unfinished', static function () use (&$answers): bool {
+            return (bool) array_shift($answers);
+        });
+        when('wp_delete_attachment')->justReturn(true);
+
+        expect(fn () => (new UAMS_MRA_CLI)->delete([], []))->toThrow(CliHalt::class, 'Files deleted before that: 1.')
+            ->and($wpdb->deletes)->toBe([['T', ['attachment_id' => 7], ['%d']]]);
+    });
+
     it('does not count or drop the row of a file WordPress would not delete, but still ticks past it', function () use ($setup, $rows): void {
         [$wpdb, $bar] = $setup($rows());
         when('wp_delete_attachment')->alias(static fn ($id): bool => $id === 9);
