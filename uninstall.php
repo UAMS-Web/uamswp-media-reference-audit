@@ -3,8 +3,9 @@
 /**
  * Uninstall cleanup.
  *
- * Drops the four working tables and the four options the plugin creates, and
- * removes the triage meta from every attachment. The tables and options are
+ * Drops the four working tables and the options the plugin creates, removes the
+ * triage meta from every attachment, and removes the plugin's meta from every
+ * user. The tables and options are
  * derived from a scan and rebuild themselves; the triage marks do NOT -- they
  * are human judgement, and this deletes them.
  *
@@ -24,6 +25,7 @@ global $wpdb;
 $uams_mra_tables = ['uams_mra_index', 'uams_mra_refs', 'uams_mra_results', 'uams_mra_offsite'];
 $uams_mra_options = ['uams_mra_settings', 'uams_mra_scan_state', 'uams_mra_db_version', 'uams_mra_repoint_state', 'uams_mra_repoint_fatal'];
 $uams_mra_meta = ['_uams_mra_disposition', '_uams_mra_note'];
+$uams_mra_user_meta = ['_uams_mra_selection', '_uams_mra_archive', '_uams_mra_notice'];
 
 /**
  * Remove one site's tables and options.
@@ -70,4 +72,9 @@ if (is_multisite()) {
     }
 } else {
     uams_mra_uninstall_site($uams_mra_tables, $uams_mra_options, $uams_mra_meta);
+}
+
+// A network shares one user meta table, so this runs once, not once per site.
+foreach ($uams_mra_user_meta as $uams_mra_key) {
+    delete_metadata('user', 0, $uams_mra_key, '', true);
 }

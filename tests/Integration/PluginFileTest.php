@@ -470,6 +470,30 @@ final class PluginFileTest extends IntegrationTestCase
         $this->assertSame('', get_post_meta($two, '_uams_mra_disposition', true));
     }
 
+    public function test_uninstall_deletes_the_user_meta_from_every_user(): void
+    {
+        $keys = ['_uams_mra_selection', '_uams_mra_archive', '_uams_mra_notice'];
+        $users = [self::factory()->user->create(), self::factory()->user->create()];
+
+        foreach ($users as $user) {
+            foreach ($keys as $key) {
+                update_user_meta($user, $key, ['value']);
+            }
+
+            update_user_meta($user, '_uams_mra_other', 'kept');
+        }
+
+        $this->uninstall();
+
+        foreach ($users as $user) {
+            foreach ($keys as $key) {
+                $this->assertFalse(metadata_exists('user', $user, $key), "User {$user}: {$key} is gone.");
+            }
+
+            $this->assertSame('kept', get_user_meta($user, '_uams_mra_other', true));
+        }
+    }
+
     public function test_uninstall_leaves_everything_else_alone(): void
     {
         /** @var wpdb $wpdb */
