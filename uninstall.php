@@ -21,7 +21,10 @@
 defined('WP_UNINSTALL_PLUGIN') || exit;
 
 // For the archive folders. The class only declares itself, and needs no other part of the plugin.
-require_once __DIR__.'/includes/class-archive.php';
+// A second, active copy of the plugin has declared it already when this copy is deleted.
+if (! class_exists('UAMS_MRA_Archive', false)) {
+    require_once __DIR__.'/includes/class-archive.php';
+}
 
 global $wpdb;
 
