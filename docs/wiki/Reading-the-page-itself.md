@@ -13,10 +13,13 @@ report it as unreferenced no matter how thorough the pass is. This is the reason
 the **Verify** tier exists, and on its own the tier is a dead end: it hands you a
 list of pages to open by hand.
 
-The render step closes it. After `finalize`, the scan takes every file that
+The render step closes most of it. After `finalize`, the scan takes every file that
 finished with **no reference and a published parent**, fetches that parent's
 permalink over HTTP, and looks for the file in the HTML the page actually
 returns. That is usually a handful of pages rather than the whole site.
+
+Only that HTML is read. A linked stylesheet or script is not fetched, so a file
+named only in one of those is not found by this step.
 
 Each file comes back in one of five states, shown as a badge on the results
 screen and exported as `page_check`:
@@ -26,7 +29,7 @@ screen and exported as `page_check`:
 | `found` | The page renders this file from this site's uploads | Recorded as a strong reference. The file is in use |
 | `offsite` | The page renders a file of the same name from **another host** | Stays in Verify, and the report names the host |
 | `absent` | The page was fetched and renders no file by this name | Leaves the Verify tier for `ask` or `clear`, by file type |
-| `error` | The request failed: timeout, redirect, non-200 | Stays in Verify. Nothing was learned |
+| `error` | The page was not read: a timeout, an answer other than 200, or a redirect to another page | Stays in Verify. Nothing was learned |
 | `skipped` | No public page to fetch, or past the per-scan page ceiling | Stays in Verify. Nothing was learned |
 
 Precedence runs `found` → `offsite` → `absent`, so a file served from both this
@@ -46,6 +49,12 @@ same-filename match elsewhere as its own state rather than counting it as a
 reference. Nothing is claimed to be in use here that isn't; the file simply keeps
 its place in Verify with the host recorded, for a person to decide whether the
 two files are the same document.
+
+A redirect is followed up to three times, and then the address that answered
+decides. When only the scheme, a leading `www.` or the slash at the end changed,
+it is the same page and is read. Any other address, such as a login screen or the
+home page, is a different page: its content says nothing about the file, so the
+state is `error`.
 
 The three states that are *not* evidence are kept distinct from the one that is,
 on screen and in the export. A failed request must never read as "unused", or a

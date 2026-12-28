@@ -26,7 +26,7 @@ defined('ABSPATH') || exit;
 /**
  * Plans and applies URL repointing.
  *
- * @phpstan-type RepointGroup array{url: string, hashes: list<string>}
+ * @phpstan-type RepointGroup array{url: string, hashes: list<string>, fallback?: string}
  * @phpstan-type RepointJob array{phase: string, total: int, done: int, applied: int, failed: int, skipped: int, message: string, updated?: int, resized?: int, queue?: list<RepointGroup>}
  * @phpstan-type RepointApplyJob array{phase: string, total: int, done: int, applied: int, failed: int, skipped: int, message: string, updated?: int, resized: int}
  * @phpstan-type RepointSideloadJob array{phase: string, total: int, done: int, applied: int, failed: int, skipped: int, message: string, updated?: int, queue: list<RepointGroup>}
@@ -757,7 +757,13 @@ class UAMS_MRA_Repoint
      * library for one image. One original comes over, WordPress regenerates the
      * sizes, and all three URLs are pointed at it.
      *
+     * The scheme does not tell two files apart either. A file stored under both
+     * `http` and `https` is one entry, fetched over `https`, with the other
+     * address kept as the fallback for a host whose certificate no longer works.
+     *
      * @return RepointSideloadJob Job.
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the files to pull cannot be read.
      */
     public static function start_sideload(): array
     {
@@ -776,21 +782,29 @@ class UAMS_MRA_Repoint
         // 'crashed' rows are deliberately not picked up again here. Retrying them
         // is a decision a person makes, by running the comparison again.
         /** @var list<object{url_hash: string, url: string}> $rows */
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT url_hash, url FROM %i WHERE verdict = 'nolocal' AND applied = 0 GROUP BY url_hash, url", $t));
+        $rows = UAMS_MRA_Scanner::read_rows($wpdb->get_results($wpdb->prepare("SELECT url_hash, url FROM %i WHERE verdict = 'nolocal' AND applied = 0 GROUP BY url_hash, url", $t)), $t);
 
-        $groups = [];
+        $addresses = [];
+        $hashes = [];
 
         foreach ($rows as $row) {
             $original = self::original_url($row->url);
+            // preg_replace() returns null only on a regex engine failure, and an array key reads null as the empty string, so the cast changes nothing.
+            // owner: @joshdaugherty, review: 2027-01-26
+            // @pest-mutate-ignore:RemoveStringCast
+            $file = (string) preg_replace('#^https?://#i', '', $original);
 
-            $groups[$original] ??= ['url' => $original];
-
-            $groups[$original]['hashes'][] = $row->url_hash;
+            $addresses[$file][$original] = $original;
+            $hashes[$file][] = $row->url_hash;
         }
 
-        // The sort below renumbers the list, so the keys dropped here are not seen.
-        // @pest-mutate-ignore:UnwrapArrayValues
-        $queue = array_values($groups);
+        $queue = [];
+
+        foreach ($addresses as $file => $urls) {
+            // In reverse order `https` comes before `http`.
+            rsort($urls);
+            $queue[] = ['url' => $urls[0], 'hashes' => $hashes[$file], 'fallback' => $urls[1] ?? ''];
+        }
 
         // Documents first, images last. Only an image sends WordPress off to
         // build thumbnails, which is where a big file exhausts PHP's memory. If
@@ -818,7 +832,7 @@ class UAMS_MRA_Repoint
         $job = [
             'phase' => 'sideload',
             'queue' => $queue,
-            'total' => count($groups),
+            'total' => count($queue),
             'done' => 0,
             'applied' => 0,
             'failed' => 0,
@@ -904,7 +918,22 @@ class UAMS_MRA_Repoint
             self::put_job($job);
 
             try {
-                $result = self::sideload_one($group['url'], $budget - (microtime(true) - $started));
+                $result = self::sideload_one($group['url'], $budget - (microtime(true) - $started), $group['hashes']);
+
+                // A job stored by an older version has no fallback.
+                $fallback = $group['fallback'] ?? '';
+
+                // A host that lets `https` time out has used up this request, so the other address
+                // goes back to the head of the queue and gets the next request to itself.
+                if ($fallback !== '' && is_wp_error($result) && $result->get_error_code() === 'fetchfailed') {
+                    // The column is unsigned and the server is not in strict mode, so a stored -1 reads back as 0 and the mutant cannot be told apart.
+                    // owner: @joshdaugherty, review: 2027-01-26
+                    // @pest-mutate-ignore:DecrementInteger
+                    self::mark_hashes($group['hashes'], 'nolocal', 0, '');
+                    array_unshift($job['queue'], ['url' => $fallback, 'hashes' => $group['hashes'], 'fallback' => '']);
+
+                    break;
+                }
             } catch (Throwable $e) {
                 // One unreadable file must not take the whole run down with it.
                 $result = new WP_Error('fetchfailed', $e->getMessage());
@@ -1000,9 +1029,10 @@ class UAMS_MRA_Repoint
      *
      * @param  string  $url  URL of the original.
      * @param  int|float  $timeout  Seconds left in this batch's budget.
+     * @param  list<string>  $hashes  URL hashes of every stored address of the file, for finding its parent.
      * @return int|WP_Error Attachment ID.
      */
-    protected static function sideload_one($url, $timeout = 60): WP_Error|int
+    protected static function sideload_one($url, $timeout = 60, array $hashes = []): WP_Error|int
     {
         require_once ABSPATH.'wp-admin/includes/file.php';
         require_once ABSPATH.'wp-admin/includes/media.php';
@@ -1067,7 +1097,7 @@ class UAMS_MRA_Repoint
                 'post_title' => sanitize_text_field(pathinfo($name, PATHINFO_FILENAME)),
             ],
             $sideloaded['file'],
-            self::sideload_parent($url),
+            self::sideload_parent($hashes),
             true
         );
 
@@ -1146,26 +1176,34 @@ class UAMS_MRA_Repoint
      *
      * The first published post whose content shows it, which is what the media
      * library would have recorded had someone uploaded it from that page. Zero
-     * when only a custom field or an option refers to it, since inventing a
-     * parent would be a claim about provenance nothing supports.
+     * when only a draft, a custom field or an option refers to it, since inventing
+     * a parent would be a claim about provenance nothing supports.
      *
-     * @param  string  $url  Original URL.
+     * The addresses are matched whole. A file name alone also matches a file of
+     * the same name in another folder.
+     *
+     * @param  list<string>  $hashes  URL hashes of every stored address of the file.
      */
-    protected static function sideload_parent($url): int
+    protected static function sideload_parent(array $hashes): int
     {
         global $wpdb;
         /** @var wpdb $wpdb */
-        $t = UAMS_MRA_Store::offsite_table();
+        if ($hashes === []) {
+            return 0;
+        }
 
-        $parent = $wpdb->get_var(
-            $wpdb->prepare(
-                "SELECT source_id FROM %i
-				 WHERE base_norm = %s AND source_type = 'content'
-				 ORDER BY source_id ASC LIMIT 1",
-                $t,
-                UAMS_MRA_Index::normalize($url)[1]
-            )
-        );
+        /** @var literal-string $placeholders */
+        $placeholders = implode(',', array_map(static fn (): string => '%s', $hashes));
+        $sql = "SELECT o.source_id FROM %i o
+			INNER JOIN %i p ON p.ID = o.source_id AND p.post_status = 'publish'
+			WHERE o.url_hash IN ({$placeholders}) AND o.source_type = 'content'
+			ORDER BY o.source_id ASC LIMIT 1";
+
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the query holds one `%s` per bound hash, and the table names and every hash are bound through `prepare()`.
+        /** @var string $statement */
+        $statement = $wpdb->prepare($sql, UAMS_MRA_Store::offsite_table(), $wpdb->posts, ...$hashes);
+        $parent = $wpdb->get_var($statement);
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
         // The return type converts the numeric string to the same integer, so the cast changes nothing.
         // @pest-mutate-ignore:RemoveIntegerCast
@@ -1832,6 +1870,8 @@ class UAMS_MRA_Repoint
      * Files per verdict, plus how many rows each would rewrite.
      *
      * @return array<string, array{files: int, rows: int}>
+     *
+     * @throws UAMS_MRA_Scan_Read_Exception When the counts cannot be read.
      */
     public static function counts(): array
     {
@@ -1843,7 +1883,7 @@ class UAMS_MRA_Repoint
         $out = [];
 
         /** @var list<array{verdict: string, files: string, rows_affected: string}> $count_rows */
-        $count_rows = $wpdb->get_results($wpdb->prepare("SELECT verdict, COUNT(DISTINCT url_hash) AS files, COUNT(*) AS rows_affected FROM %i WHERE verdict <> '' AND applied = 0 GROUP BY verdict", $t), ARRAY_A);
+        $count_rows = UAMS_MRA_Scanner::read_rows($wpdb->get_results($wpdb->prepare("SELECT verdict, COUNT(DISTINCT url_hash) AS files, COUNT(*) AS rows_affected FROM %i WHERE verdict <> '' AND applied = 0 GROUP BY verdict", $t), ARRAY_A), $t);
 
         foreach ($count_rows as $row) {
             $out[$row['verdict']] = [

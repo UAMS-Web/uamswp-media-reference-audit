@@ -1844,8 +1844,9 @@ class UAMS_MRA_Admin
             foreach ($files as $file) {
                 $sources[$file['url_hash']] = UAMS_MRA_Store::offsite_sources($file['url_hash'], 6);
             }
-        } catch (UAMS_MRA_Offsite_Read_Exception $uAMSMRAOffsiteReadException) {
-            $this->render_offsite_failure($uAMSMRAOffsiteReadException);
+            $counts = UAMS_MRA_Repoint::counts();
+        } catch (UAMS_MRA_Offsite_Read_Exception|UAMS_MRA_Scan_Read_Exception $failure) {
+            $this->render_offsite_failure($failure);
 
             return;
         }
@@ -1918,7 +1919,6 @@ class UAMS_MRA_Admin
 			</p>
 
 			<?php
-            $counts = UAMS_MRA_Repoint::counts();
         $applied = UAMS_MRA_Repoint::applied_counts();
         /** @var array<string, string> $verdicts */
         $verdicts = UAMS_MRA_Repoint::verdicts();
@@ -2267,9 +2267,9 @@ class UAMS_MRA_Admin
     /**
      * Show that the offsite media could not be read, in place of the report.
      *
-     * @param  UAMS_MRA_Offsite_Read_Exception  $failure  The failed read.
+     * @param  UAMS_MRA_Offsite_Read_Exception|UAMS_MRA_Scan_Read_Exception  $failure  The failed read.
      */
-    private function render_offsite_failure(UAMS_MRA_Offsite_Read_Exception $failure): void
+    private function render_offsite_failure(UAMS_MRA_Offsite_Read_Exception|UAMS_MRA_Scan_Read_Exception $failure): void
     {
         ?>
 		<div class="wrap uams-mra">

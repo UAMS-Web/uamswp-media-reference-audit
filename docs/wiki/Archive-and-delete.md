@@ -3,6 +3,10 @@
 Deletion is permanent and takes every generated size with it, so the archive is
 what makes the decision reversible. Build the zip, download it, then delete.
 
+Deleting skips a file that the last scan found references for, unless you tick the
+override box. A file uploaded after that scan has no results, so nothing holds it
+back: scan again before deleting.
+
 Gather a set two ways, both under **Archive and delete** on the results screen:
 
 - **Everything matching this filter** : every file the current view, tier,
@@ -35,6 +39,11 @@ format. Both files go into the archive, in the same part, each with its own line
 in the manifest under the same ID, so a part can hold more files than the number
 of items the progress line counts. To put a scaled image back at full size, use
 the file without `-scaled`.
+
+An image edited in the media library keeps the file from before its first edit,
+which **Restore image** uses. That file goes into the archive in the same way.
+Versions between the first and the last edit are left out, and deleting the image
+removes them for good.
 
 Archives live in `wp-content/uploads/uams-mra-archives/` behind an unguessable
 folder name, an `.htaccess` deny, and a capability check on the download itself,

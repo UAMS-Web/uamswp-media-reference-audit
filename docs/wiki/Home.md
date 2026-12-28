@@ -16,6 +16,7 @@ This wiki holds the long-form documentation for the UAMSWP Media Reference Audit
 
 ## Reference
 
+- [Scan settings](Scan-settings.md): the settings, their defaults and ranges, and who can use the plugin.
 - [How references are detected](How-references-are-detected.md): strong and weak references, size suffixes and skipped keys.
 - [Results screen filters](Results-screen-filters.md): what each filter selects.
 - [WP-CLI commands](WP-CLI-commands.md): `scan`, `list`, `why` and `delete`.

@@ -5,7 +5,7 @@ rewritten to point at it. Nothing is downloaded and no attachment is created,
 so this half of a migration adds no duplicates. It runs in two passes from the
 Offsite Media screen.
 
-**Compare** reads only. Each offsite file is fetched with a HEAD request and its
+**Compare with this library** (**Compare again** after the first run) reads only. Each offsite file is fetched with a HEAD request and its
 size checked against the local copy, giving one of:
 
 | Verdict | Meaning | Eligible |
@@ -21,10 +21,10 @@ size checked against the local copy, giving one of:
 An attachment deleted since the last scan counts as not in the library. A file
 already pulled over is not compared again, so it is not offered twice.
 
-**Repoint** rewrites the rows the comparison cleared. A row whose attachment has
+**Repoint N files (M stored URLs)** rewrites the rows the comparison cleared; ticking **Also repoint the N resized matches** adds those. A row whose attachment has
 been deleted since it was compared is reported as **failed**. Each value is re-read
-first, so a page edited since the scan is left alone rather than written from a
-stale plan.
+first and the replacement is made in what is there now, so other edits made since
+the scan are kept. A value that no longer holds the old URL is left alone.
 
 A stored value is read without building any class it names (only `stdClass` is
 built). A value whose URL sits where the rewrite cannot reach, such as an object
@@ -34,7 +34,10 @@ left as it was, never as skipped and never half rewritten.
 What it writes, and what that costs:
 
 - **Posts and pages** go through `wp_update_post()`, so the previous content is
-  kept as a revision and the change can be undone from the editor.
+  kept as a revision and the change can be undone from the editor. **Repoint**
+  needs the `unfiltered_html` capability; without it (a site administrator on a
+  network) it stops with an error and rewrites nothing, custom fields and
+  options included.
 - **Custom fields and options** are written directly. There is no revision.
   Take a database backup first.
 - **Revisions are never rewritten.** They are the history a page gets restored
@@ -53,7 +56,21 @@ does not stay `http://` on a site served over https.
 
 ## Pulling files over
 
-For everything the comparison marked `nolocal`, **Pull missing files into this
+<!-- cspell:ignore fetchfailed toobig -->
+
+A file that has been through a pull carries one of these verdicts:
+
+| Verdict | Meaning | Eligible |
+|---|---|---|
+| `sideloaded` | Pulled into this library and ready to repoint | Yes |
+| `fetchfailed` | The download failed. Nothing was added | No |
+| `toobig` | Larger than the size limit in Scan settings. Nothing was added | No |
+| `rejected` | WordPress refused the file type. Nothing was added | No |
+| `crashed` | Handling the file killed the request. It is set aside to be done by hand | No |
+
+**Compare again** clears the last four so that they can be tried again.
+
+For everything the comparison marked `nolocal`, **Pull N missing files into this
 library** downloads the file and adds it as an attachment. It rewrites nothing;
 you repoint afterwards, through the same path as everything else.
 
@@ -64,17 +81,19 @@ Three things it does that a naive importer would get wrong:
   the sizes. Importing the derivative would put a 768px image in the library as
   though it were the upload.
 - **It groups by original.** One photo shown at three sizes is three stored URLs
-  and one download, not three attachments of the same picture.
+  and one download, not three attachments of the same picture. The `http` and
+  `https` addresses of one file are one download too. It is fetched over `https`,
+  and over `http` in the next request when that download fails.
 - **It repoints each URL at the right size.** After the original lands, a URL
   that asked for a thumbnail is pointed at the regenerated size matching those
   dimensions, so pages keep their layout.
 
-Files go through `media_handle_sideload()`, the same upload checks as the media
+Files go through `wp_handle_sideload()`, the same upload checks as the media
 screen, so a file type this site does not permit is refused rather than written
 anywhere. A new attachment is hung off the first published post whose *content*
 shows it -- what the library would have recorded had someone uploaded it from
-that page -- and left unattached when only a custom field or option refers to
-it, since inventing a parent would be a claim nothing supports.
+that page -- and left unattached when only a draft, a custom field or an option
+refers to it, since inventing a parent would be a claim nothing supports.
 
 Resizing an image decompresses the whole thing into memory, which bears no
 relation to its file size -- a 2 MB JPEG can be 90 MB of pixels -- and PHP

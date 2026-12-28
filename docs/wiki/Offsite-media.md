@@ -28,5 +28,8 @@ Two limits worth knowing:
 - **A URL here is in the database, so it could be rewritten.** A URL a theme
   prints at render time never appears in this report; the page check on the
   audit screen is the only thing that can see those.
-- **The report changes nothing.** Nothing is fetched, rewritten, or deleted.
+- **Reading the report changes nothing.** The same screen has buttons that do
+  more: **Compare with this library** fetches from the other host without changing
+  content, **Pull missing files** adds attachments, and **Repoint** rewrites stored
+  URLs ([Repointing and pulling files over](Repointing-and-pulling-files-over.md)).
 

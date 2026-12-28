@@ -22,3 +22,17 @@ wp uams-media-audit delete --status=orphaned --dry-run
 wp uams-media-audit delete --status=orphaned --limit=100
 ```
 
+## Options
+
+| Command | Option | Values | Default |
+|---|---|---|---|
+| `scan` | `--quiet` | Hides all messages except errors, including the final summary | Off |
+| `list` | `--status` | `all`, `orphaned`, `unreferenced`, `unattached`, `weak`, `referenced` | `orphaned` |
+| `list` | `--limit` | Most rows, largest files first | 100 |
+| `list` | `--format` | `table`, `csv`, `json`, `ids` | `table` |
+| `delete` | `--status` | `orphaned`, `unreferenced` | `orphaned` |
+| `delete` | `--limit` | Most files in one run, largest first | 500 |
+| `delete` | `--dry-run` | Lists what would be deleted and stops | Off |
+| `delete` | `--yes` | Skips the confirmation | Off |
+| `why` | `<id>` | Attachment ID; lists up to 100 references | Required |
+
