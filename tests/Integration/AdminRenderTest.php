@@ -758,7 +758,29 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertStringContainsString('<p class="uams-mra-marked">', $some);
         $this->assertStringNotContainsString('<p class="uams-mra-marked" hidden>', $some);
         $this->assertStringContainsString('Delete the 2 files marked Delete ('.size_format(3000, 1).')', $this->text($some));
-        $this->assertStringContainsString('Acts on every file marked Delete, not on the checkboxes above.', $some);
+        $this->assertStringContainsString('Acts on every file marked Delete in the whole library, not only the files listed here, and not on the checkboxes above.', $some);
+    }
+
+    public function test_the_marked_files_button_counts_the_marked_files_outside_the_view_as_well(): void
+    {
+        [$orphan, , $referenced] = $this->library();
+        UAMS_MRA_Triage::set($referenced, 'delete', '');
+
+        // Nothing in this view is marked, and the button still covers the marked file.
+        $this->get(['view' => 'orphaned']);
+        $html = $this->main();
+        $this->assertStringContainsString('<p class="uams-mra-marked">', $html);
+        $this->assertStringContainsString('Delete the 1 files marked Delete ('.size_format(4000, 1).')', $this->text($html));
+        $this->assertStringContainsString('<span id="uams-mra-marked-kept">Marked files that still have references: 1. They are kept unless the box above is ticked.</span>', $html);
+
+        UAMS_MRA_Triage::set($orphan, 'delete', '');
+        $both = $this->main();
+        $this->assertStringContainsString('Delete the 2 files marked Delete ('.size_format(5000, 1).')', $this->text($both));
+        $this->assertStringContainsString('Marked files that still have references: 1.', $both);
+        $this->assertCount(2, UAMS_MRA_Triage::ids_marked('delete'));
+
+        UAMS_MRA_Triage::set($referenced, '', '');
+        $this->assertStringContainsString('<span id="uams-mra-marked-kept"></span>', $this->main());
     }
 
     public function test_the_marked_files_button_is_absent_when_there_are_no_triage_counts(): void
@@ -805,6 +827,23 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertSame(1, wp_verify_nonce($query['_wpnonce'], 'uams_mra_export'));
     }
 
+    public function test_the_csv_link_carries_the_tier_the_decision_and_the_search(): void
+    {
+        $this->library();
+        $this->get(['view' => 'all', 'tier' => 'clear', 'disp' => 'none', 's' => 'a "b" & c+d=100%']);
+
+        $m = $this->match('/<a class="button" href="([^"]*uams_mra_export[^"]*)">/', $this->main());
+        $query = $this->queryOf(html_entity_decode($m[1]));
+
+        $this->assertSame(['all', 'clear', 'none', 'a "b" & c+d=100%'], [$query['view'], $query['tier'], $query['disp'], $query['s']]);
+        $this->assertSame(1, wp_verify_nonce($query['_wpnonce'], 'uams_mra_export'));
+
+        $this->get(['view' => 'all']);
+        $m = $this->match('/<a class="button" href="([^"]*uams_mra_export[^"]*)">/', $this->main());
+        $query = $this->queryOf(html_entity_decode($m[1]));
+        $this->assertSame(['', '', ''], [$query['tier'], $query['disp'], $query['s']]);
+    }
+
     public function test_the_archive_section_offers_both_selection_forms_with_the_filter_carried_over(): void
     {
         $this->library();
@@ -844,6 +883,26 @@ final class AdminRenderTest extends IntegrationTestCase
         $m = $this->match('/<form method="post" class="uams-mra-select-card">(.*?)<\/form>/s', $this->main());
 
         $this->assertStringContainsString('All 3 files currently filtered, not just the ones on this page.', $this->text($m[1]));
+    }
+
+    public function test_the_archive_form_says_when_the_filter_matches_more_than_one_selection_holds(): void
+    {
+        /** @var wpdb $wpdb */
+        global $wpdb;
+
+        $max = UAMS_MRA_Selection::MAX;
+        $table = UAMS_MRA_Store::results_table();
+
+        foreach (array_chunk(range(1, $max), 1000) as $numbers) {
+            $wpdb->query("INSERT INTO {$table} (attachment_id, bytes) VALUES ".implode(',', array_map(static fn (int $n): string => '('.(900000 + $n).', 1)', $numbers)));
+        }
+
+        $this->scanned();
+        $this->get(['view' => 'all']);
+        $this->assertStringContainsString('All 5,000 files currently filtered, not just the ones on this page.', $this->text($this->main()));
+
+        $wpdb->query("INSERT INTO {$table} (attachment_id, bytes) VALUES (990000, 1)");
+        $this->assertStringContainsString('The 5,000 largest of the 5,001 files currently filtered. One selection holds no more than that.', $this->text($this->main()));
     }
 
     public function test_the_search_term_in_the_archive_form_is_empty_when_there_is_no_search(): void
@@ -2013,6 +2072,34 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertEqualsCanonicalizing([$orphan, $unref, $weak, $strong], $ids('all'));
     }
 
+    public function test_the_results_export_holds_to_the_tier_the_decision_and_the_search(): void
+    {
+        [$orphan, $unreferenced, $referenced] = $this->library();
+        UAMS_MRA_Triage::set($unreferenced, 'keep', '');
+
+        $ids = fn (array $filter): array => array_map(intval(...), array_column(array_slice($this->exportCsv(array_merge(['view' => 'all'], $filter)), 1), 0));
+
+        $this->assertSame([$referenced, $unreferenced, $orphan], $ids(['tier' => '', 'disp' => '', 's' => '']));
+        $this->assertSame([$orphan], $ids(['tier' => 'clear']));
+        $this->assertSame([$unreferenced], $ids(['disp' => 'keep']));
+        $this->assertSame([$referenced, $orphan], $ids(['disp' => 'none']));
+        $this->assertSame([$orphan], $ids(['s' => 'Orphan']));
+        $this->assertSame([], $ids(['disp' => 'keep', 's' => 'Orphan']));
+    }
+
+    public function test_the_results_export_lists_files_of_one_size_in_the_order_of_the_screen(): void
+    {
+        $ids = [$this->attachment('a'), $this->attachment('b'), $this->attachment('c')];
+
+        foreach ($ids as $id) {
+            $this->seedResult($id, ['bytes' => 10]);
+        }
+
+        $rows = $this->exportCsv(['view' => 'all']);
+
+        $this->assertSame(array_reverse($ids), array_map(intval(...), array_column(array_slice($rows, 1), 0)));
+    }
+
     public function test_an_unknown_view_exports_the_orphaned_files(): void
     {
         $orphan = $this->attachment('o');
@@ -2455,6 +2542,18 @@ final class AdminRenderTest extends IntegrationTestCase
 
         $this->assertDoesNotMatchRegularExpression('/<p class="uams-mra-marked" hidden>/', $this->main());
         $this->assertStringContainsString('<p class="uams-mra-marked">', $this->main());
+    }
+
+    public function test_the_review_says_how_many_files_the_archive_left_out(): void
+    {
+        $this->selection();
+        $text = 'Files left out of this archive because they could not be read: ';
+
+        update_user_meta(get_current_user_id(), '_uams_mra_archive', ['id' => 'job1', 'skipped' => []]);
+        $this->assertStringNotContainsString($text, $this->text($this->review()));
+
+        update_user_meta(get_current_user_id(), '_uams_mra_archive', ['id' => 'job1', 'skipped' => range(1, 1200)]);
+        $this->assertStringContainsString($text.'1,200. The archive cannot bring them back once they are deleted.', $this->text($this->review()));
     }
 
     public function test_a_job_without_a_parts_list_lists_no_download(): void

@@ -154,8 +154,10 @@
 				window.setTimeout( function () { state.textContent = ''; }, 1600 );
 			}
 
-			// Keep the standing delete button honest about how many files it covers.
+			// Keep the standing delete button honest about how many files it covers and keeps.
 			var marked = document.getElementById( 'uams-mra-delete-marked' );
+			var kept = document.getElementById( 'uams-mra-marked-kept' );
+			if ( kept && json.data ) { kept.textContent = json.data.keptNote || ''; }
 			if ( marked && json.data && json.data.deleteLabel ) {
 				if ( json.data.counts.disp.delete > 0 ) {
 					marked.textContent = json.data.deleteLabel;
@@ -232,6 +234,8 @@
 		var archiveText = document.getElementById( 'uams-mra-archive-text' );
 		var archiveParts = document.getElementById( 'uams-mra-archive-parts' );
 		var archiveBar = archivePanel ? archivePanel.querySelector( '.uams-mra-bar span' ) : null;
+		// The note about the archive the page was loaded with, which a rebuild replaces.
+		var archiveLeftOut = document.querySelector( '.uams-mra-left-out' );
 
 		var archivePost = function ( action ) {
 			var body = new FormData();
@@ -296,6 +300,7 @@
 			archiveButton.disabled = true;
 			if ( archivePanel ) { archivePanel.hidden = false; }
 			if ( archiveParts ) { archiveParts.innerHTML = ''; }
+			if ( archiveLeftOut ) { archiveLeftOut.hidden = true; }
 
 			archivePost( 'uams_mra_archive_start' ).then( function ( response ) {
 				if ( ! response || ! response.success ) {
