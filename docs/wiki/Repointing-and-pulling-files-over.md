@@ -34,9 +34,10 @@ left as it was, never as skipped and never half rewritten.
 What it writes, and what that costs:
 
 - **Posts and pages** go through `wp_update_post()`, so the previous content is
-  kept as a revision and the change can be undone from the editor. This needs the
-  `unfiltered_html` capability; without it (a site administrator on a network)
-  those rows are reported as **failed**.
+  kept as a revision and the change can be undone from the editor. **Repoint**
+  needs the `unfiltered_html` capability; without it (a site administrator on a
+  network) it stops with an error and rewrites nothing, custom fields and
+  options included.
 - **Custom fields and options** are written directly. There is no revision.
   Take a database backup first.
 - **Revisions are never rewritten.** They are the history a page gets restored

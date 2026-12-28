@@ -7,7 +7,7 @@
 | `post_content` | Upload URLs, `wp-image-123` classes, `[caption id="attachment_123"]`, `[gallery ids="1,2"]`, block JSON (`<!-- wp:image {"id":123} -->`), `?attachment_id=123` |
 | `_thumbnail_id` | Featured images |
 | Post meta | Any upload URL, plus JSON keys `id`, `ids`, `image_id`, `attachment_id`, `thumbnail_id`, `media_id`. Covers Elementor, Beaver Builder, Divi, and most block-based builders |
-| Options | An upload URL or a JSON `"id"` key in theme mods, widgets or plugin settings |
+| Options | An upload URL, or the JSON keys listed for post meta, in theme mods, widgets or plugin settings |
 | Term, user, and comment meta | Taxonomy images, profile images, attachment fields |
 | Nav menus | Menu items that link to the file's URL |
 | Post revisions | Optional. On by default so restoring a revision does not break |

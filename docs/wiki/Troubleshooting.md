@@ -23,7 +23,7 @@
 
 **Cause:** a weak match, or two attachments sharing a filename. Matching by name is deliberately conservative, so both count as referenced when either is found.
 
-**Fix:** read the row's references and follow the link to the source. Weak matches are listed under the **Referenced by ID only** filter ([How references are detected](How-references-are-detected.md)).
+**Fix:** read the row's references and follow the link to the source where there is one. Weak matches are listed under the **Referenced by ID only** filter ([How references are detected](How-references-are-detected.md)).
 
 ## The page check says a file is absent but it is on the page
 

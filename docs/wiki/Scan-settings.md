@@ -1,7 +1,8 @@
 # Scan settings
 
-**Scan settings** is on **Media > Media Audit**. Save before scanning: a scan uses
-the settings it started with.
+**Scan settings** is on **Media > Media Audit**. Save before scanning: most
+settings are fixed when a scan starts, but **Extra upload paths** is read while
+the scan runs.
 
 | Setting | Default | Range |
 |---|---|---|
@@ -27,5 +28,5 @@ the settings it started with.
 ## Who can use the plugin
 
 Both screens, and everything done from them, need the `manage_options` capability.
-Rewriting post content on the Offsite Media screen also needs `unfiltered_html`.
+**Repoint** on the Offsite Media screen also needs `unfiltered_html`.
 The [WP-CLI commands](WP-CLI-commands.md) make no capability check.
