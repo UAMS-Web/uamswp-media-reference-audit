@@ -1073,6 +1073,25 @@ final class AdminRenderTest extends IntegrationTestCase
         $this->assertStringContainsString('name="uams_mra_delete_selection"', $html);
     }
 
+    public function test_the_review_counts_the_size_of_a_file_with_no_scan_result(): void
+    {
+        [$a] = $this->selection();
+        $upload = wp_upload_bits('added-since.pdf', null, str_repeat('x', 2048));
+        $this->assertSame(false, $upload['error']);
+        $new = $this->attachment('Added since');
+        update_attached_file($new, $upload['file']);
+        $gone = $this->attachment('No file');
+        UAMS_MRA_Selection::store([$a, $new, $gone]);
+
+        $html = $this->review();
+        wp_delete_file($upload['file']);
+
+        $this->assertContains('Disk space '.size_format(3000 + 2048, 1), $this->cards($html));
+        $this->assertStringContainsString('Delete these 3 files permanently ('.size_format(3000 + 2048, 1).')', $this->text($html));
+        $this->assertStringContainsString('<td>'.size_format(2048, 1).'</td>', $html);
+        $this->assertStringContainsString('<td>File missing</td>', $html);
+    }
+
     public function test_the_review_totals_cover_the_whole_selection(): void
     {
         $this->selection();

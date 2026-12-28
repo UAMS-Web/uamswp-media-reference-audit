@@ -339,11 +339,14 @@ class UAMS_MRA_Admin
                 continue;
             }
 
+            // A file with no result is measured before it goes, the way a scan would have.
+            $size = $row ? 0 : UAMS_MRA_Scanner::attachment_bytes($id);
+
             if (wp_delete_attachment($id, true)) {
                 $deleted++;
                 // Adding stored text to a number converts it the same way, so the cast changes nothing.
                 // @pest-mutate-ignore:RemoveIntegerCast
-                $bytes += $row ? (int) $row['bytes'] : 0;
+                $bytes += $row ? (int) $row['bytes'] : $size;
                 // The ID is an integer, which the default format writes as the same digits, so the explicit format changes nothing.
                 // @pest-mutate-ignore:RemoveArrayItem
                 $format = ['%d'];
@@ -808,6 +811,12 @@ class UAMS_MRA_Admin
         _prime_post_caches($no_result, false, true);
         $no_result = array_values(array_filter($no_result, static fn (int $id): bool => get_post_type($id) === 'attachment'));
         $totals['count'] += count($no_result);
+        $no_result_bytes = [];
+
+        foreach ($no_result as $id) {
+            $no_result_bytes[$id] = UAMS_MRA_Scanner::attachment_bytes($id);
+            $totals['bytes'] += $no_result_bytes[$id];
+        }
         $job = UAMS_MRA_Archive::get_job();
         $tiers = UAMS_MRA_Triage::tiers();
 
@@ -1054,7 +1063,7 @@ class UAMS_MRA_Admin
 							<td>&mdash;</td>
 							<td>&mdash;</td>
 							<td><span class="uams-mra-muted"><?php esc_html_e('No scan result', 'uams-mra'); ?></span></td>
-							<td>&mdash;</td>
+							<td><?php echo esc_html($no_result_bytes[$id] ? (string) size_format($no_result_bytes[$id], 1) : __('File missing', 'uams-mra')); ?></td>
 						</tr>
 					<?php } ?>
 				</tbody>
