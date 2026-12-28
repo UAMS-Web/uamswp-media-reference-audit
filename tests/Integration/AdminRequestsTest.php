@@ -1692,6 +1692,25 @@ final class AdminRequestsTest extends IntegrationTestCase
         $this->assertSame($this->payloadOf(get_option(UAMS_MRA_Repoint::STATE_OPTION)), $step['data']);
     }
 
+    public function test_a_failed_read_of_the_files_to_pull_answers_500_naming_the_table(): void
+    {
+        /** @var wpdb $wpdb */
+        global $wpdb;
+        $table = UAMS_MRA_Store::offsite_table();
+        $wpdb->suppress_errors(true);
+        add_filter('query', static fn (string $sql): string => str_contains($sql, "WHERE verdict = 'nolocal' AND applied = 0") ? 'SELECT * FROM mra_missing_table' : $sql);
+
+        $answer = $this->ajax('ajax_repoint_sideload', 'uams_mra_repoint');
+
+        $this->assertFalse($answer['success']);
+        $this->assertSame(500, $answer['status']);
+        $message = $answer['data']['message'];
+        $this->assertIsString($message);
+        $this->assertStringStartsWith('Stopped: Could not read '.$table.': ', $message);
+        $this->assertStringContainsString('mra_missing_table', $message);
+        $this->assertFalse(get_option(UAMS_MRA_Repoint::STATE_OPTION));
+    }
+
     public function test_repoint_apply_runs_for_a_user_who_may_edit_unfiltered_html(): void
     {
         $answer = $this->ajax('ajax_repoint_apply', 'uams_mra_repoint', ['resized' => '1']);
