@@ -287,10 +287,14 @@ class UAMS_MRA_Admin
     /**
      * Permanently delete attachments, honouring the reference guard.
      *
+     * A file with no scan result is guarded like a referenced one. Nothing is
+     * deleted while a scan is unfinished, override or not, and a run stops when
+     * a scan starts partway through it.
+     *
      * @param  array  $ids  Attachment IDs.
      * @param  bool  $force  Delete even when references were recorded.
      * @param  array<array-key, int|string>  $ids
-     * @return array{deleted: int, skipped: int, bytes: int} {deleted, skipped, bytes}
+     * @return array{deleted: int, skipped: int, no_result: int, bytes: int, scanning: bool}
      */
     protected function delete_ids(array $ids, $force): array
     {
@@ -299,9 +303,17 @@ class UAMS_MRA_Admin
         $table = UAMS_MRA_Store::results_table();
         $deleted = 0;
         $skipped = 0;
+        $no_result = 0;
         $bytes = 0;
+        $scanning = false;
 
         foreach ($ids as $id) {
+            if (UAMS_MRA_Scanner::is_unfinished()) {
+                $scanning = true;
+
+                break;
+            }
+
             // Core reads the ID as a number whatever it arrives as, and every caller passes integers, so the cast changes nothing.
             // @pest-mutate-ignore:RemoveIntegerCast
             $id = (int) $id;
@@ -312,6 +324,12 @@ class UAMS_MRA_Admin
 
             /** @var array{ref_count: string, bytes: string}|null $row */
             $row = $wpdb->get_row($wpdb->prepare('SELECT ref_count, bytes FROM %i WHERE attachment_id = %d', $table, $id), ARRAY_A);
+
+            if (! $row && ! $force) {
+                $no_result++;
+
+                continue;
+            }
 
             // The count is compared with 0, which converts the stored text to a number anyway, so the cast changes nothing.
             // @pest-mutate-ignore:RemoveIntegerCast
@@ -336,18 +354,57 @@ class UAMS_MRA_Admin
         return [
             'deleted' => $deleted,
             'skipped' => $skipped,
+            'no_result' => $no_result,
             'bytes' => $bytes,
+            'scanning' => $scanning,
         ];
+    }
+
+    /**
+     * The message for a delete refused, or stopped, because a scan has not finished.
+     *
+     * @param  int  $deleted  How many went before the scan started.
+     */
+    private static function scanning_message(int $deleted = 0): string
+    {
+        if ($deleted > 0) {
+            /* translators: %s: number of files. */
+            return sprintf(__('A scan started while deleting, so the run stopped. Files deleted before that: %s.', 'uams-mra'), number_format_i18n($deleted));
+        }
+
+        return __('A scan has not finished, so nothing was deleted. Run a scan to the end, then delete.', 'uams-mra');
+    }
+
+    /**
+     * The sentence about files kept for want of a scan result.
+     *
+     * @param  int  $count  How many were kept.
+     * @return string Empty when none were.
+     */
+    private static function no_result_sentence(int $count): string
+    {
+        if ($count === 0) {
+            return '';
+        }
+
+        /* translators: %s: number of files. */
+        return ' '.sprintf(__('Files kept because they have no scan result: %s. Scan again, or tick the override box to delete them.', 'uams-mra'), number_format_i18n($count));
     }
 
     /**
      * Turn a delete run into an admin notice.
      *
      * @param  array  $result  From delete_ids().
-     * @param  array{deleted: int, skipped: int, bytes: int}  $result
+     * @param  array{deleted: int, skipped: int, no_result: int, bytes: int, scanning: bool}  $result
      */
     protected function report_delete(array $result): void
     {
+        if ($result['scanning']) {
+            add_settings_error('uams-mra', 'uams_mra_scanning', self::scanning_message($result['deleted']), 'warning');
+
+            return;
+        }
+
         $message = sprintf(
             /* translators: 1: number of files, 2: disk space freed. */
             __('Deleted %1$s files and freed %2$s.', 'uams-mra'),
@@ -363,7 +420,9 @@ class UAMS_MRA_Admin
             );
         }
 
-        add_settings_error('uams-mra', 'uams_mra_deleted', $message, $result['skipped'] ? 'warning' : 'success');
+        $message .= self::no_result_sentence($result['no_result']);
+
+        add_settings_error('uams-mra', 'uams_mra_deleted', $message, $result['skipped'] || $result['no_result'] ? 'warning' : 'success');
     }
 
     /* ---------------------------------------------------------------------
@@ -524,6 +583,13 @@ class UAMS_MRA_Admin
 
         $result = $this->delete_ids($ids, ! empty($_POST['uams_mra_force']));
 
+        // The selection stays, so the same files can be deleted once the scan has finished.
+        if ($result['scanning']) {
+            $this->notice(self::scanning_message($result['deleted']), 'warning');
+            wp_safe_redirect(self::url(['action' => 'review']));
+            exit;
+        }
+
         $message = sprintf(
             /* translators: 1: number of files, 2: disk space freed. */
             __('Deleted %1$s files and freed %2$s.', 'uams-mra'),
@@ -539,7 +605,9 @@ class UAMS_MRA_Admin
             );
         }
 
-        $this->notice($message, $result['skipped'] ? 'warning' : 'success');
+        $message .= self::no_result_sentence($result['no_result']);
+
+        $this->notice($message, $result['skipped'] || $result['no_result'] ? 'warning' : 'success');
 
         UAMS_MRA_Selection::clear();
 
@@ -734,6 +802,12 @@ class UAMS_MRA_Admin
         $ids = UAMS_MRA_Selection::get();
         $rows = UAMS_MRA_Selection::rows($ids);
         $totals = UAMS_MRA_Selection::totals($rows);
+
+        // Selected files the results do not hold: added since the scan, or a scan is under way.
+        $no_result = array_values(array_diff($ids, array_map(intval(...), array_column($rows, 'attachment_id'))));
+        _prime_post_caches($no_result, false, true);
+        $no_result = array_values(array_filter($no_result, static fn (int $id): bool => get_post_type($id) === 'attachment'));
+        $totals['count'] += count($no_result);
         $job = UAMS_MRA_Archive::get_job();
         $tiers = UAMS_MRA_Triage::tiers();
 
@@ -752,7 +826,7 @@ class UAMS_MRA_Admin
 				<a href="<?php echo esc_url(self::url()); ?>">&larr; <?php esc_html_e('Back to results', 'uams-mra'); ?></a>
 			</p>
 
-			<?php if ($rows === []) { ?>
+			<?php if ($totals['count'] === 0) { ?>
 				<p><?php esc_html_e('Nothing is selected. Go back and choose a filter or paste a list.', 'uams-mra'); ?></p>
 				</div>
 				<?php
@@ -789,6 +863,17 @@ class UAMS_MRA_Admin
 						<?php
                     /* translators: %s: number of files. */
                     echo esc_html(sprintf(__('%s of these have no file on disk. They will be left out of the archive but can still be deleted, which clears the orphaned database row.', 'uams-mra'), number_format_i18n($totals['missing'])));
+			    ?>
+					</p>
+				</div>
+			<?php } ?>
+
+			<?php if ($no_result !== []) { ?>
+				<div class="notice notice-warning inline">
+					<p>
+						<?php
+			        /* translators: %s: number of files. */
+			        echo esc_html(sprintf(__('Selected files with no scan result: %s. Nothing is known about what uses them, so they are kept unless the box below is ticked.', 'uams-mra'), number_format_i18n(count($no_result))));
 			    ?>
 					</p>
 				</div>
@@ -955,6 +1040,23 @@ class UAMS_MRA_Admin
 							<td><?php echo esc_html($bytes_text); ?></td>
 						</tr>
 					<?php } ?>
+					<?php foreach ($no_result as $id) { ?>
+						<?php
+                        $title = get_the_title($id);
+					    $file = get_post_meta($id, '_wp_attached_file', true);
+					    ?>
+						<tr class="uams-mra-no-result">
+							<td>
+								<strong><a href="<?php echo esc_url((string) get_edit_post_link($id)); ?>"><?php echo esc_html($title !== '' ? $title : __('(no title)', 'uams-mra')); ?></a></strong>
+								<div class="uams-mra-file"><?php echo esc_html(is_string($file) ? $file : ''); ?></div>
+								<div class="uams-mra-meta">ID <?php echo esc_html((string) $id); ?></div>
+							</td>
+							<td>&mdash;</td>
+							<td>&mdash;</td>
+							<td><span class="uams-mra-muted"><?php esc_html_e('No scan result', 'uams-mra'); ?></span></td>
+							<td>&mdash;</td>
+						</tr>
+					<?php } ?>
 				</tbody>
 			</table>
 
@@ -966,7 +1068,7 @@ class UAMS_MRA_Admin
 				<p class="uams-mra-force">
 					<label>
 						<input type="checkbox" name="uams_mra_force" value="1" />
-						<?php esc_html_e('Also delete the files that still have references.', 'uams-mra'); ?>
+						<?php esc_html_e('Also delete the files that still have references or have no scan result.', 'uams-mra'); ?>
 					</label>
 				</p>
 
@@ -1502,7 +1604,7 @@ class UAMS_MRA_Admin
 				<p class="uams-mra-force">
 					<label>
 						<input type="checkbox" name="uams_mra_force" value="1" />
-						<?php esc_html_e('Also delete files that still have references. Leave this off unless you have checked each one.', 'uams-mra'); ?>
+						<?php esc_html_e('Also delete files that still have references or have no scan result. Leave this off unless you have checked each one.', 'uams-mra'); ?>
 					</label>
 				</p>
 

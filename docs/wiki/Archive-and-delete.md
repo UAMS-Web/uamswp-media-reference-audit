@@ -3,9 +3,10 @@
 Deletion is permanent and takes every generated size with it, so the archive is
 what makes the decision reversible. Build the zip, download it, then delete.
 
-Deleting skips a file that the last scan found references for, unless you tick the
-override box. A file uploaded after that scan has no results, so nothing holds it
-back: scan again before deleting.
+Deleting skips a file that the last scan found references for, and a file with no
+scan result, such as one uploaded after that scan, unless you tick the override
+box. Nothing is deleted while a scan is unfinished, override or not: that covers
+a scan that is running, was closed partway or stopped with an error.
 
 Gather a set two ways, both under **Archive and delete** on the results screen:
 

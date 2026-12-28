@@ -36,3 +36,6 @@ wp uams-media-audit delete --status=orphaned --limit=100
 | `delete` | `--yes` | Skips the confirmation | Off |
 | `why` | `<id>` | Attachment ID; lists up to 100 references | Required |
 
+`delete` deletes nothing while a scan is unfinished (`--dry-run` still lists). Run `wp uams-media-audit scan` to
+the end first.
+

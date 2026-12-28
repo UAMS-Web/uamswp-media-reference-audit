@@ -35,7 +35,9 @@ rather than the checkboxes, so the triage is the work queue, not a document you
 transcribe from. It covers every marked file in the library, whichever filter is
 selected, and N is that number. The reference guard still applies: a marked file
 with recorded references is kept unless you tick the override box, and the text
-beside the button says how many of the N that is.
+beside the button says how many of the N that is. A marked file with no scan
+result is not counted in N and the button leaves it alone. Nothing is deleted
+while a scan is unfinished.
 
 **Download this list as CSV** holds every file the list shows, on all its pages:
 the view, tier, decision and search all apply. The export carries `page_check`,

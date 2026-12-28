@@ -25,6 +25,19 @@ use WP_UnitTestCase;
 abstract class IntegrationTestCase extends WP_UnitTestCase
 {
     /**
+     * Each test starts with no scan.
+     *
+     * Starting one empties the plugin's tables, which commits the test's transaction,
+     * so the stored scan state can outlive the rollback and refuse a later delete.
+     */
+    public function set_up(): void
+    {
+        parent::set_up();
+
+        delete_option('uams_mra_scan_state');
+    }
+
+    /**
      * The fixture factory, returning IDs where core's returns `int|WP_Error`.
      *
      * A failed insert stops the test at the fixture (see `FixtureFactory`).
