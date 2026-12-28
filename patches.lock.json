@@ -1,5 +1,5 @@
 {
-    "_hash": "aaa421bb39393210141e821ff4fa723e4260fa883f3a0d94956581c4c8378b63",
+    "_hash": "aa4a84a7f19911612160de96c494dde3a1bb14e29c9a1fb1557b10ccfb7cab32",
     "patches": {
         "pestphp/pest-plugin-mutate": [
             {
@@ -66,7 +66,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Drop the parallel runner's options (--passthru-php, --processes and the rest) from each mutant child so a parallel run given one cannot score every mutant killed (temporary; see #2926, #2947)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-drop-parallel-runner-options.patch",
-                "sha256": "0f8530a336772927a24be45975f5707c063aba30da130dccdadfb208c282fec4",
+                "sha256": "84fa1aef18bd8a07a3da9f4fb69e2a2cc0f944ef30d2ffff3b233aa9dc067ea8",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -86,7 +86,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Reject a test report that ran no tests unless the child crashed after printing a failed test, after PHPUnit named the test a fatal error ended, after a fatal error named the mutated file (code that does not compile), after PHP's time limit ended it, after the hard memory limit ended it, after Windows reported a stack overflow (exit -1073741571), or after the code's own exit ended it while a test was running (PHPUnit's events log shows a test prepared and not finished), so a child that ran no test cannot be scored killed and a crashing mutant does not abort the run, and drop the run's own `--log-junit` from each child, which Pest refuses beside the child's own (temporary; see UAMS-Web/UAMSWP-Logo-List#82, UAMS-Web/patches-pest-plugin-mutate#27, #34, #40, #41, #45, #58, #60, #64)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-no-test-check.patch",
-                "sha256": "c746bce0180d6269b807b027730f0b79824ca73555f0611ab1c69385b12aca30",
+                "sha256": "1a526875a534c843c644c3fe538367c9b50570cd98b986b4fa1288947ba46a7d",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
@@ -166,7 +166,7 @@
                 "package": "pestphp/pest-plugin-mutate",
                 "description": "Let a mutation run load the coverage report named by PEST_MUTATE_COVERAGE_REPORT instead of running the whole suite to produce one, and leave that report in place so another run can load it; a report that does not exist or cannot be loaded fails the run naming its path, and PEST_MUTATE_SUITE_SECONDS gives the mutant time limit the suite duration the skipped run did not measure (temporary; see UAMS-Web/patches-pest-plugin-mutate#138)",
                 "url": "vendor/uams-web/patches-pest-plugin-mutate/patches/pest-plugin-mutate-coverage-report.patch",
-                "sha256": "b75d33b8715e3f5028a23be70992670b5248466c579f236d5793b8c33295f3e1",
+                "sha256": "7d543dcfff331fb369bc5d49bde8d0b04ec4ce2fd9bbd43b8365d9b04e752eda",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
