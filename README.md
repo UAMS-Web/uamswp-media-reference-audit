@@ -109,9 +109,10 @@ Four tables are created per site: `{prefix}uams_mra_index`, `{prefix}uams_mra_re
 
 Deleting the plugin from **Plugins** runs `uninstall.php`, which drops all four
 tables, removes the plugin's options, deletes the triage meta from every
-attachment, and deletes the plugin's meta (selection, archive job, pending
-notice) from every user. On multisite it walks every site, since the tables are
-per site.
+attachment, deletes the plugin's meta (selection, archive job, pending notice)
+from every user, and removes any archive left in uploads. On multisite it walks
+every site, since the tables and the archives are per site. Deactivating the
+plugin for a whole network removes every site's archives too.
 
 The tables and options rebuild themselves on the next scan. **The triage marks do
 not**: they are human judgment, and this deletes them. Export the CSV first if

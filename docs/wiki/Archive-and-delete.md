@@ -49,7 +49,8 @@ removes them for good.
 Archives live in `wp-content/uploads/uams-mra-archives/` behind an unguessable
 folder name, an `.htaccess` deny, and a capability check on the download itself,
 they are never served directly. They are deleted automatically after a day, when
-the plugin is deactivated, or when you click **Discard this archive**. Adjust the
+the plugin is deactivated (for a network deactivation, on every site) or
+uninstalled, or when you click **Discard this archive**. Adjust the
 sizes with `uams_mra_archive_part_bytes` and `uams_mra_archive_step_budget`.
 
 A file that cannot be read is left out of the zip. The progress line and the
